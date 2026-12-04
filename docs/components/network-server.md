@@ -460,6 +460,11 @@ The supervisor checks the fingerprint before and after binding and on its
 normal inventory refresh. An absent or changed fingerprint closes automatic
 admission through the ordinary lifecycle and input release path. The evidence
 is a local network continuity check alongside authenticated peer admission.
+The Windows host can open a new listener after a runtime network error if
+automatic listening was enabled and a fresh sample verifies the saved
+network and a valid pairing. Rebinding attempts are at least two seconds
+apart, within a 30-second window. The old transport and input state are
+released before binding a new generation.
 
 On this Mac, the explicit aggregate-only diagnostic observed 22 interfaces,
 four persistent associations, one proposed Wi-Fi candidate, and unchanged

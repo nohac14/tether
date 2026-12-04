@@ -176,3 +176,13 @@ on-subnet peers. The TCP block remains enabled on Public networks and
 the UDP block remains enabled. The resulting rules were read back.
 The listener was idle after the administrator prompt. The owner then
 confirmed that the phone connection worked.
+
+## Network interruption recovery
+
+After the owner reported that Preview 4 sometimes returned to **Ready to
+connect** during use, the Windows host was changed to retry automatic
+listening after eligible network failures. A supervisor regression
+removed the network evidence, verified that the old transport lost
+authority, and restored the evidence before reopening a fresh generation.
+The Windows tests also checked the retry spacing and deadline. The
+specific trigger on the owner's PC remains unconfirmed.

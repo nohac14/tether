@@ -39,6 +39,8 @@ network, check **Listen automatically on this network when Tether opens**,
 and click **Start on this network**. Future launches can listen when an
 existing pairing is valid and Windows can verify the same network and PC
 address. If the network or address changes, select the network manually.
+If the saved network returns after a brief interruption, the app can
+resume listening and you can tap **Reconnect** on the phone.
 To also open Tether in the tray when you sign in to Windows, check **Start
 Tether in the tray when I sign in**.
 

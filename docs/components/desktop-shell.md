@@ -255,5 +255,8 @@ moving it. The network selection offers a separate automatic-listening
 checkbox, applied by **Start on this network**. After a restart the app
 waits up to 30 seconds for verified continuity and a valid pairing on the
 saved host. Unavailable evidence leaves the desktop ready for manual start.
+After an unexpected network interruption, the same opt-in permits bounded
+recovery on the saved network. Explicit stops and Windows lifecycle stops
+cancel pending recovery.
 The listening window shows the complete HTTP address and port under
 **Phone address**, including before the first phone is paired.

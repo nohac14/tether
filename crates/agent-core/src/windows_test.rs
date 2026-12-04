@@ -32,11 +32,12 @@ const DEFAULT_PORT: u16 = 54321;
 pub const PORT_OPTIONS: [u16; 4] = [DEFAULT_PORT, 55001, 57181, 59631];
 const TICK: Duration = Duration::from_millis(16);
 const INVENTORY_POLL: Duration = Duration::from_secs(2);
-const STARTUP_NETWORK_WINDOW: Duration = Duration::from_secs(30);
+const AUTOMATIC_LISTEN_WINDOW: Duration = Duration::from_secs(30);
 const DESKTOP_POLL: Duration = Duration::from_millis(200);
 const QR_LIFETIME: Duration = Duration::from_secs(120);
-const STOP: u8 = 1;
-const QUIT: u8 = 2;
+const WINDOWS_STOP: u8 = 1;
+const STOP: u8 = 2;
+const QUIT: u8 = 3;
 const MAX_TASKS: usize = 64;
 
 #[derive(Clone, Copy)]
@@ -135,7 +136,7 @@ pub struct StopHandle(Arc<Shared>);
 
 impl StopHandle {
     pub fn stop(&self) {
-        request_stop(&self.0, STOP);
+        request_stop(&self.0, WINDOWS_STOP);
     }
 }
 
@@ -240,6 +241,36 @@ fn request_stop(shared: &Shared, level: u8) {
 type Listener = ListenerSupervisor<WindowsListenerDriver, ListenerSessionSafety>;
 type Actor<'a> = SessionActor<'a, WindowsBackend, DeviceId>;
 
+#[derive(Clone, Copy)]
+struct AutomaticListen {
+    deadline: Instant,
+    next_attempt: Instant,
+}
+
+impl AutomaticListen {
+    fn new(now: Instant) -> Self {
+        Self {
+            deadline: now + AUTOMATIC_LISTEN_WINDOW,
+            next_attempt: now,
+        }
+    }
+
+    fn retry(self, error: SupervisorError<TcpError>, now: Instant) -> Option<Self> {
+        let retryable = is_network_interruption(error)
+            || matches!(
+                error,
+                SupervisorError::Socket(TcpError::Io {
+                    operation: TcpOperation::Bind,
+                    kind: ErrorKind::AddrInUse,
+                })
+            );
+        (retryable && now < self.deadline).then_some(Self {
+            next_attempt: now + INVENTORY_POLL,
+            ..self
+        })
+    }
+}
+
 struct Reactor {
     listener: Listener,
     pairing: PairingCoordinator,
@@ -251,7 +282,8 @@ struct Reactor {
     active: Option<NonZeroU64>,
     offer: Option<(String, Instant)>,
     notice: Option<&'static str>,
-    startup_deadline: Option<Instant>,
+    automatic_listen: Option<AutomaticListen>,
+    next_network_recovery: Option<Instant>,
 }
 
 fn run(
@@ -290,11 +322,11 @@ fn run(
     let origin = Instant::now();
     let (bridge, pairing_inbox, control) = pairing_channel_with_control(origin);
     let server = Arc::new(StaticHttpServer::with_pairing(assets, bridge));
-    let startup_deadline = store
+    let automatic_listen = store
         .snapshot()
         .filter(|snapshot| snapshot.settings().startup_network().is_some())
         .filter(|_| has_paired_phone(&store, None, SystemTime::now()))
-        .map(|_| origin + STARTUP_NETWORK_WINDOW);
+        .map(|_| AutomaticListen::new(origin));
     let mut reactor = Reactor {
         listener: ListenerSupervisor::new(
             WindowsListenerDriver::default(),
@@ -309,7 +341,8 @@ fn run(
         active: None,
         offer: None,
         notice: None,
-        startup_deadline,
+        automatic_listen,
+        next_network_recovery: None,
     };
     runtime.block_on(reactor.run(&mut actor, shared, commands, server));
     drop(actor);
@@ -333,6 +366,15 @@ impl Reactor {
             let now = Instant::now();
             let request = shared.stop.swap(0, Ordering::AcqRel);
             if request != 0 {
+                if request == WINDOWS_STOP
+                    && (self.requested.is_some() || self.automatic_listen.is_some())
+                {
+                    self.notice = Some(
+                        "Windows paused control. After unlocking, click Start on this network.",
+                    );
+                } else if request == STOP {
+                    self.notice = None;
+                }
                 self.stop(now);
                 // Discard any earlier start/approve clicks when control stops.
                 for _ in 0..8 {
@@ -360,8 +402,7 @@ impl Reactor {
             if let Err(error) = self.listener.poll_transition(now)
                 && (error != SupervisorError::Faulted || self.notice.is_none())
             {
-                self.notice = Some(transition_notice(error, self.requested.is_some()));
-                self.stop(now);
+                self.handle_listener_error(error, now);
             }
             self.synchronize(actor, now);
             if let Some(deadline) = quitting {
@@ -380,7 +421,7 @@ impl Reactor {
                 if let Ok(command) = commands.try_recv() {
                     self.command(command, now);
                 }
-                self.restore_at_launch(now);
+                self.try_automatic_listen(now);
                 self.pairing_inbox
                     .process_one(&mut self.pairing, &mut self.store);
                 self.pairing_inbox
@@ -398,10 +439,8 @@ impl Reactor {
                             });
                         }
                         Ok(None) => break,
-                        Err(_) => {
-                            self.stop(Instant::now());
-                            self.notice =
-                                Some("The selected network changed or became unavailable.");
+                        Err(error) => {
+                            self.handle_listener_error(error, Instant::now());
                             break;
                         }
                     }
@@ -423,7 +462,7 @@ impl Reactor {
     }
 
     fn stop(&mut self, now: Instant) {
-        self.startup_deadline = None;
+        self.automatic_listen = None;
         self.requested = None;
         self.offer = None;
         if let Some(generation) = self.active.take() {
@@ -432,17 +471,65 @@ impl Reactor {
         let _ = self.listener.stop(now);
     }
 
-    fn restore_at_launch(&mut self, now: Instant) {
-        let Some(deadline) = self.startup_deadline else {
-            return;
-        };
-        if now >= deadline {
-            self.startup_deadline = None;
-            self.notice =
-                Some("Could not verify the saved private network. Select a network to start.");
+    fn handle_listener_error(&mut self, error: SupervisorError<TcpError>, now: Instant) {
+        if self.requested.is_none()
+            && self.listener.status() == ListenerStatus::Stopped
+            && matches!(error, SupervisorError::Interface(_))
+        {
+            // The failed refresh already retired the cached inventory.
+            // A later refresh can still verify the network within this window.
+            if self.automatic_listen.is_none() && self.notice.is_none() {
+                self.notice = Some(transition_notice(error, false));
+            }
             return;
         }
-        if self.listener.status() != ListenerStatus::Stopped {
+        let recovering_live = self.active.is_some()
+            && is_network_interruption(error)
+            && self
+                .next_network_recovery
+                .is_none_or(|earliest| now >= earliest)
+            && self
+                .store
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.settings().startup_network().is_some())
+            && self.requested.is_some_and(|endpoint| {
+                has_paired_phone(
+                    &self.store,
+                    Some(&HostScope::ip(endpoint.ip())),
+                    SystemTime::now(),
+                )
+            });
+        let retry = self
+            .automatic_listen
+            .and_then(|attempt| attempt.retry(error, now));
+        self.notice = Some(transition_notice(error, self.requested.is_some()));
+        self.stop(now);
+        if recovering_live {
+            let recovery = AutomaticListen::new(now);
+            self.automatic_listen = Some(recovery);
+            self.next_network_recovery = Some(recovery.deadline);
+            self.notice = Some("Connection interrupted. Checking the saved private network.");
+        } else if let Some(retry) = retry {
+            self.automatic_listen = Some(retry);
+            self.notice = Some("Waiting to reopen the saved private network.");
+        }
+    }
+
+    fn try_automatic_listen(&mut self, now: Instant) {
+        let Some(attempt) = self.automatic_listen else {
+            return;
+        };
+        if now >= attempt.deadline {
+            self.automatic_listen = None;
+            if self.requested.is_some() {
+                return;
+            }
+            self.notice = Some(
+                "Automatic listening did not resume. Click Start on this network to try again.",
+            );
+            return;
+        }
+        if now < attempt.next_attempt || self.listener.status() != ListenerStatus::Stopped {
             return;
         }
         let Some((selection, endpoint)) = self.startup_selection() else {
@@ -451,13 +538,12 @@ impl Reactor {
         if !WindowsBackend::desktop_available() {
             return;
         }
-        self.startup_deadline = None;
-        if self.listener.start(selection, now).is_ok() {
-            self.requested = Some(endpoint);
-            self.notice = None;
-        } else {
-            self.notice =
-                Some("Automatic listening could not start. Select a network to try again.");
+        match self.listener.start(selection, now) {
+            Ok(()) => {
+                self.requested = Some(endpoint);
+                self.notice = None;
+            }
+            Err(error) => self.handle_listener_error(error, now),
         }
     }
 
@@ -509,6 +595,7 @@ impl Reactor {
             return;
         }
         self.active = Some(generation);
+        self.automatic_listen = None;
         self.issue_offer(now);
     }
 
@@ -521,7 +608,8 @@ impl Reactor {
                 port,
                 auto_listen,
             } => {
-                self.startup_deadline = None;
+                self.automatic_listen = None;
+                self.next_network_recovery = None;
                 self.notice = self.start(revision, index, port, auto_listen, now).err();
             }
             Command::NewCode => self.issue_offer(now),
@@ -720,7 +808,7 @@ impl Reactor {
                 connected: session.connections,
                 controlling: session.has_owner,
                 notice: self.notice.or(self
-                    .startup_deadline
+                    .automatic_listen
                     .map(|_| "Checking the saved private network.")),
             };
         }
@@ -732,6 +820,13 @@ fn approved_port(port: u16, saved: Option<u16>) -> Result<NonZeroU16, &'static s
         return NonZeroU16::new(port).ok_or("Select a connection port from the list.");
     }
     Err("Select a connection port from the list.")
+}
+
+fn is_network_interruption(error: SupervisorError<TcpError>) -> bool {
+    matches!(
+        error,
+        SupervisorError::Interface(_) | SupervisorError::Socket(TcpError::StaleAuthority)
+    )
 }
 
 fn transition_notice(error: SupervisorError<TcpError>, starting_or_active: bool) -> &'static str {
@@ -813,8 +908,10 @@ fn network_choices(
 
 #[cfg(test)]
 mod tests {
+    use super::{AUTOMATIC_LISTEN_WINDOW, AutomaticListen, INVENTORY_POLL, Instant};
     use super::{DEFAULT_PORT, ErrorKind, PORT_OPTIONS, SupervisorError, TcpError, TcpOperation};
-    use super::{approved_port, transition_notice};
+    use super::{approved_port, is_network_interruption, transition_notice};
+    use tether_network::interfaces::InterfaceError;
 
     #[test]
     fn a_port_change_requires_an_explicit_valid_selection() {
@@ -837,5 +934,32 @@ mod tests {
             });
             assert!(transition_notice(error, true).contains("Choose a different connection port"));
         }
+    }
+
+    #[test]
+    fn automatic_listen_retries_transient_failures_without_extending_its_deadline() {
+        let now = Instant::now();
+        let attempt = AutomaticListen::new(now);
+        let lost_inventory = SupervisorError::Interface(InterfaceError::StaleInventory);
+        let occupied_port = SupervisorError::Socket(TcpError::Io {
+            operation: TcpOperation::Bind,
+            kind: ErrorKind::AddrInUse,
+        });
+        let denied_port = SupervisorError::Socket(TcpError::Io {
+            operation: TcpOperation::Bind,
+            kind: ErrorKind::PermissionDenied,
+        });
+
+        let retry = attempt.retry(lost_inventory, now).unwrap();
+        assert_eq!(retry.next_attempt, now + INVENTORY_POLL);
+        assert_eq!(retry.deadline, now + AUTOMATIC_LISTEN_WINDOW);
+        let retry = retry.retry(occupied_port, retry.next_attempt).unwrap();
+        assert_eq!(retry.next_attempt, now + 2 * INVENTORY_POLL);
+        assert_eq!(retry.deadline, attempt.deadline);
+        assert!(retry.retry(occupied_port, retry.deadline).is_none());
+        assert!(retry.retry(denied_port, now).is_none());
+        assert!(retry.retry(SupervisorError::CleanupFailed, now).is_none());
+        assert!(!is_network_interruption(occupied_port));
+        assert!(is_network_interruption(lost_inventory));
     }
 }

@@ -336,7 +336,7 @@ fn start_requires_unchanged_approval_before_and_after_binding() {
 }
 
 #[test]
-fn automatic_listener_closes_when_the_network_evidence_disappears() {
+fn automatic_listener_closes_when_evidence_disappears_and_recovers_with_fresh_evidence() {
     let now = Instant::now();
     let (mut subject, trace) = fixture(now);
     let network = NetworkFingerprint::new([1; 32]);
@@ -371,6 +371,34 @@ fn automatic_listener_closes_when_the_network_evidence_disappears() {
         ReleaseCause::InterfaceChanged,
         Some(guard.generation())
     )));
+    subject.poll_transition(later).unwrap();
+    assert_eq!(subject.status(), ListenerStatus::Stopped);
+    assert_eq!(
+        subject
+            .inventory()
+            .current()
+            .unwrap()
+            .restore_startup(&settings)
+            .unwrap_err(),
+        InterfaceError::AutoListenUnavailable
+    );
+    subject.driver.startup_network = Some(network);
+    subject.request_inventory(later).unwrap();
+    subject.poll_transition(later).unwrap();
+    let restored = subject
+        .inventory()
+        .current()
+        .unwrap()
+        .restore_startup(&settings)
+        .unwrap();
+    subject.start(restored, later).unwrap();
+    for _ in 0..3 {
+        subject.poll_transition(later).unwrap();
+    }
+    let current = admit(&mut subject, 2, CloseResult::Success, later);
+    assert_ne!(current.generation(), guard.generation());
+    assert!(current.is_current());
+    assert!(!guard.is_current());
 }
 
 #[test]
