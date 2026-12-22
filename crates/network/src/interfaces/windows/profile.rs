@@ -53,9 +53,14 @@ impl AdapterProfiles {
         }
     }
 
-    pub(super) fn private_network(&self) -> Option<u128> {
+    pub(super) fn single_network(&self) -> Option<u128> {
         let (&id, &category) = self.0.first_key_value()?;
-        (self.0.len() == 1 && category == NLM_NETWORK_CATEGORY_PRIVATE).then_some(id)
+        (self.0.len() == 1
+            && matches!(
+                category,
+                NLM_NETWORK_CATEGORY_PRIVATE | NLM_NETWORK_CATEGORY_PUBLIC
+            ))
+        .then_some(id)
     }
 }
 
@@ -209,6 +214,7 @@ mod tests {
         assert_eq!(profiles.classification(), NetworkProfile::Unknown);
         profiles.observe(3, NLM_NETWORK_CATEGORY_PUBLIC).unwrap();
         assert_eq!(profiles.classification(), NetworkProfile::Public);
+        assert_eq!(profiles.single_network(), None);
         assert_eq!(
             profiles.observe(3, NLM_NETWORK_CATEGORY_PRIVATE),
             Err(InterfaceError::ProviderChanged)

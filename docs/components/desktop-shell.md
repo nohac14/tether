@@ -229,7 +229,7 @@ The [personal Windows test scope](../adr/0006-windows-personal-test-build.md)
 uses the local window for private-network selection, pairing and stop.
 The app stores credentials and settings in the protected LocalAppData
 `Tether` directory. WebView2 uses a separate, framework-managed directory.
-Closing the test window ends control and shuts down the listener. Windows
+Quitting from the tray ends control and shuts down the listener. Windows
 lock, session disconnect, logoff, and suspend request an immediate stop.
 The owner starts control again after any of these events.
 
@@ -242,8 +242,14 @@ autostart, single-instance mechanics, permissions, and quit on each claimed OS.
 
 ## Windows personal build
 
-The setup screen separates selectable private connections from connected
-physical adapters with a public or unverified profile or no usable address.
+The setup screen lists Private networks first. Under
+[ADR 0008](../adr/0008-windows-session-trust.md), a verified Public profile
+has a separate warning and **Trust for this session** button. The local main
+window sends `trust_network_for_session` with revision, index and port.
+The core rejects mismatched modes. This path cannot save settings or start
+recovery. The listening window shows temporary status even during control.
+The app keeps automatic listening exclusive to eligible Private networks.
+Missing evidence, unverified profiles and unusable addresses block setup.
 Only a label and a closed reason are sent for each blocked adapter. The core
 rechecks the current revision, profile and address on every start. The local
 main window can invoke `open_network_settings` with no parameters to open

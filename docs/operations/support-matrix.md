@@ -82,3 +82,8 @@ Preview 6 has [Windows Wi-Fi detection tests](../manual-tests/2026-11-21-windows
 with synthetic adapter tables and a simulated desktop in Edge. The local
 read-only Windows scan had Ethernet connected and Wi-Fi disconnected.
 Physical Wi-Fi-only setup, phone reachability and profile changes remain open.
+
+[Preview 7 temporary trust](../manual-tests/2026-11-21-windows-personal-test-build.md#preview-7-temporary-network-trust)
+has simulated Public Wi-Fi and router-change coverage. The packaged Windows
+test used Private Ethernet. A physical Public-profile LAN and phone remain
+unverified. Shared hotspots and other untrusted networks remain unsupported.

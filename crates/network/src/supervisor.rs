@@ -280,7 +280,7 @@ impl<D: ListenerDriver, S: SafetyCoordinator> ListenerSupervisor<D, S> {
         })
     }
 
-    /// Begins a start or rebind after the core has durably committed approval.
+    /// Begins a start or rebind after foreground or verified saved approval.
     ///
     /// # Errors
     /// Rejects a conflicting transition or unavailable reserved cleanup.

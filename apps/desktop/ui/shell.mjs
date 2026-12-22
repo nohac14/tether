@@ -6,6 +6,7 @@ const port = byId("port");
 const setup = byId("setup");
 const pair = byId("pair");
 const start = byId("start");
+const trust = byId("trust");
 const autoListen = byId("auto-listen");
 const autoListenHelp = byId("auto-listen-help");
 const qr = byId("qr");
@@ -50,25 +51,21 @@ async function command(name, args) {
 }
 
 const networkReasons = {
-  public: "Windows marks this network as Public.",
+  public: "Public profile. Tether could not verify this network for temporary trust.",
   unverified: "Windows could not confirm a Private profile. Check the connection’s properties.",
   noAddress: "No usable IP address yet. Reconnect to the network and click Refresh.",
 };
 
 function updateNetworks({ networks, blockedNetworks, revision }) {
-  const earlier = select.value;
-  const options = networks.map(({ index, label, address }) => {
+  const options = networks.map(({ index, label, address, sessionOnly }) => {
     const option = document.createElement("option");
     option.value = String(index);
-    option.textContent = label + " · " + address;
+    option.textContent = label + " · " + address + (sessionOnly ? " · Public" : "");
     return option;
   });
   select.replaceChildren(...options);
-  if (options.some((option) => option.value === earlier)) select.value = earlier;
   const available = options.length > 0;
   byId("network-options").hidden = !available;
-  start.disabled = !available;
-  start.hidden = !available;
   byId("network-help").hidden = available && !blockedNetworks.length;
   byId("network-empty").textContent =
     revision === "0"
@@ -89,12 +86,17 @@ function updateNetworks({ networks, blockedNetworks, revision }) {
   settings.classList.toggle("secondary", available);
 }
 
-function updateAutoListen(view) {
+function updateSelection(view) {
   const network = view.networks.find(({ index }) => String(index) === select.value);
-  const available = network?.autoListenAvailable === true;
+  const temporary = network?.sessionOnly === true;
+  start.disabled = start.hidden = !network || temporary;
+  trust.disabled = trust.hidden = !temporary;
+  byId("session-warning").hidden = !temporary;
+  byId("automatic").hidden = temporary;
+  const available = !temporary && network?.autoListenAvailable === true;
   const key = view.revision + "/" + select.value + "/" + available;
   if (key !== autoListenKey) {
-    autoListen.checked = network?.autoListenSaved === true;
+    autoListen.checked = available && network?.autoListenSaved === true;
     autoListenKey = key;
   }
   autoListen.disabled = !available;
@@ -164,6 +166,10 @@ function updateApprovals(view) {
 
 function display(view) {
   status.textContent = view.controlling ? "Phone in control" : phaseLabels[view.phase];
+  if (view.sessionOnly && view.phase === "listening" && !view.controlling) {
+    status.textContent = "Listening for this session";
+  }
+  byId("session-active").hidden = !view.sessionOnly;
   if (view.phase === "choose" && !view.networks.length) {
     status.textContent =
       view.revision === "0" && !view.notice ? "Checking networks" : "Setup needed";
@@ -192,7 +198,7 @@ function display(view) {
     );
     port.value = String(view.port);
   }
-  updateAutoListen(view);
+  updateSelection(view);
   if (view.notice !== state?.notice || view.revision !== state?.revision) {
     report(view.notice);
   }
@@ -207,7 +213,7 @@ function display(view) {
 }
 
 start.addEventListener("click", () => {
-  if (state && select.value !== "" && port.value !== "") {
+  if (state && !start.disabled && select.value !== "" && port.value !== "") {
     void command("start_network", {
       revision: state.revision,
       index: Number(select.value),
@@ -216,8 +222,17 @@ start.addEventListener("click", () => {
     });
   }
 });
+trust.addEventListener("click", () => {
+  if (state && !trust.disabled && select.value !== "" && port.value !== "") {
+    void command("trust_network_for_session", {
+      revision: state.revision,
+      index: Number(select.value),
+      port: Number(port.value),
+    });
+  }
+});
 select.addEventListener("change", () => {
-  if (state) updateAutoListen(state);
+  if (state) updateSelection(state);
 });
 byId("refresh").addEventListener("click", () => {
   void command("refresh_networks");

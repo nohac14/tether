@@ -198,6 +198,9 @@ pub struct Interface {
     indexes: InterfaceIndexes,
     status: InterfaceStatus,
     addresses: Vec<AssignedAddress>,
+    // Part of record equality so even a router change at the same IP retires
+    // the revision displayed to the user and any active temporary listener.
+    session_network: Option<NetworkFingerprint>,
 }
 
 impl Interface {
@@ -243,6 +246,7 @@ impl Interface {
             indexes,
             status,
             addresses,
+            session_network: None,
         })
     }
 
@@ -300,6 +304,15 @@ impl Interface {
             .next()
             .is_none()
             .then_some(DefaultExclusion::NoUsableAddress)
+    }
+
+    #[must_use]
+    pub fn can_trust_for_session(&self) -> bool {
+        self.session_network.is_some()
+            && self.default_exclusion() == Some(DefaultExclusion::PublicProfile)
+            && self
+                .usable_addresses()
+                .any(|address| address.address().is_ipv4())
     }
 
     fn usable_addresses(&self) -> impl Iterator<Item = AssignedAddress> + '_ {
@@ -469,6 +482,9 @@ impl InterfaceSnapshot {
         let mut selected = Vec::with_capacity(indexes.len());
         for index in indexes {
             let record = &self.records[index];
+            if record.status.profile == NetworkProfile::Public {
+                return Err(InterfaceError::InvalidSelection);
+            }
             if record.usable_addresses().next().is_none() {
                 return Err(InterfaceError::AddressUnavailable);
             }
@@ -477,6 +493,32 @@ impl InterfaceSnapshot {
         Ok(ApprovedSelection {
             revision: self.revision,
             selected,
+            port,
+            required_network: None,
+        })
+    }
+
+    /// Approves one Public profile after explicit local session consent.
+    ///
+    /// # Errors
+    /// Rejects changed inventory and interfaces without continuity evidence.
+    pub fn approve_for_session(
+        &self,
+        expected_revision: u64,
+        index: usize,
+        port: NonZeroU16,
+    ) -> Result<ApprovedSelection, InterfaceError> {
+        if self.revision != expected_revision {
+            return Err(InterfaceError::StaleInventory);
+        }
+        let record = self
+            .records
+            .get(index)
+            .filter(|record| record.can_trust_for_session())
+            .ok_or(InterfaceError::InvalidSelection)?;
+        Ok(ApprovedSelection {
+            revision: self.revision,
+            selected: vec![record.clone()],
             port,
             required_network: None,
         })
@@ -534,12 +576,20 @@ impl ApprovedSelection {
     /// for this process.
     ///
     /// # Errors
-    /// Rejects auto-listen opt-in for a session-only or non-default selection.
+    /// Rejects temporary Public approvals and auto-listen opt-in for a
+    /// session-only or non-default selection.
     pub fn project_settings(
         &self,
         previous: &DesktopSettings,
         enable_auto_listen: bool,
     ) -> Result<(DesktopSettings, usize), InterfaceError> {
+        if self
+            .selected
+            .iter()
+            .any(|record| record.status.profile == NetworkProfile::Public)
+        {
+            return Err(InterfaceError::InvalidSelection);
+        }
         if enable_auto_listen && !self.supports_auto_listen() {
             return Err(InterfaceError::AutoListenUnavailable);
         }

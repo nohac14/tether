@@ -220,6 +220,36 @@ fn unchanged_inventory_keeps_approval_but_index_change_and_failure_retire_it() {
     assert!(recovered.revision() > before_error_revision);
 }
 
+impl Interface {
+    pub(crate) fn with_public_evidence(mut self, evidence: Option<u8>) -> Self {
+        self.status.profile = NetworkProfile::Public;
+        self.session_network = evidence.map(|byte| NetworkFingerprint::new([byte; 32]));
+        self
+    }
+}
+
+#[test]
+fn temporary_approval_excludes_other_profiles_and_invalid_links() {
+    let base = fixture_interface("wifi", vec![assigned("192.0.2.12", 24)]);
+    assert!(!base.can_trust_for_session());
+    assert!(
+        !base
+            .clone()
+            .with_public_evidence(None)
+            .can_trust_for_session()
+    );
+    let mut public = base.with_public_evidence(Some(1));
+    assert!(public.can_trust_for_session());
+    public.status.link = LinkState::Down;
+    assert!(!public.can_trust_for_session());
+    public.status.link = LinkState::Up;
+    public.status.kind = InterfaceKind::Tunnel;
+    assert!(!public.can_trust_for_session());
+    public.status.kind = InterfaceKind::Ethernet;
+    public.addresses.clear();
+    assert!(!public.can_trust_for_session());
+}
+
 #[test]
 fn defaults_exclude_public_virtual_point_to_point_and_unavailable_interfaces() {
     let base = fixture_interface("wifi", vec![assigned("192.0.2.12", 24)]);

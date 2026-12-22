@@ -42,6 +42,13 @@ const STOP: u8 = 2;
 const QUIT: u8 = 3;
 const MAX_TASKS: usize = 64;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum StartMode {
+    Manual,
+    Automatic,
+    TrustForSession,
+}
+
 #[derive(Clone, Copy)]
 pub enum Command {
     Refresh,
@@ -49,7 +56,7 @@ pub enum Command {
         revision: u64,
         index: usize,
         port: u16,
-        auto_listen: bool,
+        mode: StartMode,
     },
     NewCode,
     Decide {
@@ -72,6 +79,7 @@ pub enum Phase {
 
 #[derive(Clone)]
 pub struct NetworkChoice {
+    pub session_only: bool,
     pub index: usize,
     pub label: String,
     pub address: IpAddr,
@@ -103,6 +111,7 @@ pub struct PendingPhone {
 #[derive(Clone)]
 pub struct Snapshot {
     pub phase: Phase,
+    pub session_only: bool,
     pub networks: Vec<NetworkChoice>,
     pub blocked_networks: Vec<BlockedNetwork>,
     pub inventory_revision: u64,
@@ -121,6 +130,7 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             phase: Phase::Startup,
+            session_only: false,
             networks: Vec::new(),
             blocked_networks: Vec::new(),
             inventory_revision: 0,
@@ -160,7 +170,7 @@ impl StopHandle {
 
 impl Pilot {
     /// Starts the local reactor. Non-loopback binding requires a later command
-    /// matching a freshly published private-network inventory revision.
+    /// matching a freshly published inventory revision or a saved opt-in.
     ///
     /// # Errors
     /// Returns a closed message if the reactor could not be started.
@@ -297,6 +307,7 @@ struct Reactor {
     store: SettingsStore,
     origin: Instant,
     requested: Option<SocketAddr>,
+    session_only: bool,
     active: Option<NonZeroU64>,
     offer: Option<(String, Instant)>,
     notice: Option<&'static str>,
@@ -357,6 +368,7 @@ fn run(
         store,
         origin,
         requested: None,
+        session_only: false,
         active: None,
         offer: None,
         notice: None,
@@ -389,9 +401,8 @@ impl Reactor {
                 if request == WINDOWS_STOP
                     && (self.requested.is_some() || self.automatic_listen.is_some())
                 {
-                    self.notice = Some(
-                        "Windows paused control. After unlocking, click Start on this network.",
-                    );
+                    self.notice =
+                        Some("Windows paused control. After unlocking, select your network again.");
                 } else if request == STOP {
                     self.notice = None;
                 }
@@ -484,6 +495,7 @@ impl Reactor {
     fn stop(&mut self, now: Instant) {
         self.automatic_listen = None;
         self.requested = None;
+        self.session_only = false;
         self.offer = None;
         if let Some(generation) = self.active.take() {
             self.pairing.retire_transport(generation);
@@ -501,7 +513,8 @@ impl Reactor {
             self.inventory_error = Some(transition_notice(error, false));
             return;
         }
-        let recovering_live = self.active.is_some()
+        let recovering_live = !self.session_only
+            && self.active.is_some()
             && is_network_interruption(error)
             && self
                 .next_network_recovery
@@ -576,6 +589,9 @@ impl Reactor {
             .records()
             .iter()
             .find(|record| record.id() == id)?;
+        if record.default_exclusion().is_some() {
+            return None;
+        }
         let address = eligible(record).ok()?;
         let host = HostScope::ip(address);
         if !has_paired_phone(&self.store, Some(&host), SystemTime::now()) {
@@ -593,8 +609,8 @@ impl Reactor {
                 self.pairing.retire_transport(previous);
                 self.offer = None;
                 self.requested = None;
-                self.notice =
-                    Some("Network changed. Select the current private network to continue.");
+                self.session_only = false;
+                self.notice = Some("Network changed. Select your network again to continue.");
             }
             return;
         };
@@ -624,11 +640,11 @@ impl Reactor {
                 revision,
                 index,
                 port,
-                auto_listen,
+                mode,
             } => {
                 self.automatic_listen = None;
                 self.next_network_recovery = None;
-                self.notice = self.start(revision, index, port, auto_listen, now).err();
+                self.notice = self.start(revision, index, port, mode, now).err();
             }
             Command::NewCode => self.issue_offer(now),
             Command::Decide {
@@ -661,7 +677,7 @@ impl Reactor {
         revision: u64,
         index: usize,
         port: u16,
-        auto_listen: bool,
+        mode: StartMode,
         now: Instant,
     ) -> Result<(), &'static str> {
         if self.listener.status() != ListenerStatus::Stopped || !WindowsBackend::desktop_available()
@@ -679,38 +695,51 @@ impl Reactor {
         let record = inventory
             .records()
             .get(index)
-            .ok_or("Select a current private network.")?;
-        let address = eligible(record).map_err(|_| "Select a current private network.")?;
+            .ok_or("Select a current network.")?;
+        let session_only = mode == StartMode::TrustForSession;
+        if session_only != record.can_trust_for_session() {
+            return Err("Select a current network and confirm its profile.");
+        }
+        let address = eligible(record).map_err(|_| "This network is unavailable.")?;
         let current = self
             .store
             .snapshot()
             .ok_or("Private settings are unavailable.")?;
         let port = approved_port(port, current.settings().server_port())?;
-        let selection = inventory
-            .approve(revision, std::slice::from_ref(record.id()), port)
-            .map_err(|_| "This network cannot be used for control.")?;
-        let (mut settings, _) = selection
-            .project_settings(current.settings(), false)
-            .map_err(|_| "Could not save network approval.")?;
-        let selection = if auto_listen {
-            let network = inventory.startup_network(record.id())
-                .ok_or("Could not verify this network for automatic listening. Clear the checkbox to start manually.")?;
-            settings = settings
-                .with_startup_network(Some(network))
-                .map_err(|_| "Could not save automatic listening.")?;
+        let selection = if session_only {
             inventory
-                .restore_startup(&settings)
-                .map_err(|_| "Could not verify automatic listening on this network.")?
+                .approve_for_session(revision, index, port)
+                .map_err(|_| "Refresh the network list and confirm trust again.")?
         } else {
+            let selection = inventory
+                .approve(revision, std::slice::from_ref(record.id()), port)
+                .map_err(|_| "This network cannot be used for control.")?;
+            let (mut settings, _) = selection
+                .project_settings(current.settings(), false)
+                .map_err(|_| "Could not save network approval.")?;
+            let selection = if mode == StartMode::Automatic {
+                let network = inventory.startup_network(record.id()).ok_or(
+                    "Could not verify this network for automatic listening. Clear the checkbox to start manually.",
+                )?;
+                settings = settings
+                    .with_startup_network(Some(network))
+                    .map_err(|_| "Could not save automatic listening.")?;
+                inventory
+                    .restore_startup(&settings)
+                    .map_err(|_| "Could not verify automatic listening on this network.")?
+            } else {
+                selection
+            };
+            self.store
+                .commit(current.revision(), settings)
+                .map_err(|_| "Could not save network approval.")?;
             selection
         };
-        self.store
-            .commit(current.revision(), settings)
-            .map_err(|_| "Could not save network approval.")?;
         self.listener
             .start(selection, now)
             .map_err(|_| "Could not start listening on the selected network.")?;
         self.requested = Some(SocketAddr::new(address, port.get()));
+        self.session_only = session_only;
         Ok(())
     }
 
@@ -815,6 +844,7 @@ impl Reactor {
         if let Ok(mut view) = shared.view.lock() {
             *view = Snapshot {
                 phase,
+                session_only: self.session_only,
                 networks,
                 blocked_networks,
                 inventory_revision,
@@ -874,12 +904,14 @@ fn transition_notice(error: SupervisorError<TcpError>, starting_or_active: bool)
         | SupervisorError::CleanupFailed => {
             "Tether could not confirm a safe input state. Close and reopen Tether."
         }
-        _ => "Could not listen on the selected private network.",
+        _ => "Could not listen on the selected network.",
     }
 }
 
 fn eligible(interface: &Interface) -> Result<IpAddr, DefaultExclusion> {
-    if let Some(reason) = interface.default_exclusion() {
+    if let Some(reason) = interface.default_exclusion()
+        && !interface.can_trust_for_session()
+    {
         return Err(reason);
     }
     interface
@@ -910,10 +942,12 @@ fn network_choices(
     let mut choices = Vec::new();
     let mut blocked = Vec::new();
     for (index, record) in snapshot.records().iter().enumerate() {
+        let session_only = record.can_trust_for_session();
         match eligible(record) {
             Ok(address) => {
                 let network = snapshot.startup_network(record.id());
                 choices.push(NetworkChoice {
+                    session_only,
                     index,
                     label: record.name().to_owned(),
                     address,
@@ -941,6 +975,7 @@ fn network_choices(
             }
         }
     }
+    choices.sort_by_key(|choice| choice.session_only);
     (snapshot.revision(), choices, blocked)
 }
 
@@ -979,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn wifi_is_detected_before_approval_and_requires_a_private_profile_and_usable_address() {
+    fn wifi_without_session_evidence_requires_a_private_profile_and_usable_address() {
         let mut inventory = InterfaceInventory::default();
         let wifi = |profile, ip| adapter("Wi-Fi", InterfaceKind::WiFi, profile, ip);
         for (profile, ip, reason) in [

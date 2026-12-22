@@ -225,10 +225,40 @@ tests, 219 Vitest tests and four scanner tests. The opt-in fixture writer
 stayed ignored. No native input, real phone, signed installer, Windows
 Settings launch or physical Wi-Fi profile switch was tested.
 
-To verify on hardware, connect only Wi-Fi on a trusted home LAN. Check that
+For Preview 6 hardware checks, connect only Wi-Fi on a trusted home LAN. Check that
 a Public profile gives guidance without Start. Use **Open network settings**
 to check **Properties** for that connection. Only on a trusted network,
 select Private and return to Tether. Verify that **Refresh** offers Wi-Fi
 with its current address, that listening requires approval, and that the
 phone can load the QR address and pair. Stop control and check that the
 listener closes. This physical test remains open.
+
+## Preview 7 temporary network trust
+
+On 2026-12-22 the Windows x64 build passed 318 Rust tests, 219 frontend
+tests and four scanner tests. The opt-in fixture writer stayed ignored.
+Synthetic Windows tables covered Public Wi-Fi, a duplicate default route,
+missing evidence, a profile change, and a different router at the same IP.
+Temporary approvals failed settings projection. The supervisor invalidated
+the connection, requested release and stayed stopped after evidence returned.
+
+Headless Edge 159 exercised the desktop UI with simulated IPC. A Public
+choice showed the interception warning and sent the temporary command with
+the displayed revision, adapter index and port. Switching from a saved
+Private choice cleared and hid automatic listening. Active status, Stop,
+the minimum window width and loss of eligibility passed. The mobile layout
+checks passed on both strip sides at the four sizes above.
+
+The unsigned Windows GUI executable verified its mobile bundle. On the
+development PC with Private Ethernet and no paired devices, WebView2
+showed the saved preference. The temporary command rejected the Private
+adapter without opening a listener. Refresh, tray launch, reopen, second
+launch and Quit passed. No Windows profile or firewall rule was changed.
+
+Physical test still needed on a trusted home Wi-Fi network Windows labels
+Public. Confirm the warning, choose **Trust for this session**, and check
+phone pairing with the existing firewall policy. Change networks and check
+that control stops and requires fresh confirmation on return. Repeat after
+Stop, lock, sleep and restart. Check that saved Private preferences survive.
+Physical phone, active Wi-Fi, native injection and signed packaging remain
+untested for this preview.

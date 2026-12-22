@@ -3,7 +3,7 @@ use serde::Serialize;
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
 use tauri::{Manager, RunEvent, Runtime, WindowEvent};
 use tether_agent_core::windows_test::{
-    Command, NetworkBlock, PORT_OPTIONS, Phase, Pilot, Snapshot,
+    Command, NetworkBlock, PORT_OPTIONS, Phase, Pilot, Snapshot, StartMode,
 };
 use tether_network::assets::EmbeddedAssets;
 
@@ -17,6 +17,7 @@ pub(super) use notifications::show_startup_error;
 #[serde(rename_all = "camelCase")]
 struct View {
     phase: &'static str,
+    session_only: bool,
     revision: String,
     networks: Vec<Network>,
     blocked_networks: Vec<BlockedNetwork>,
@@ -35,6 +36,7 @@ struct View {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Network {
+    session_only: bool,
     index: usize,
     label: String,
     address: String,
@@ -109,11 +111,13 @@ impl From<Snapshot> for View {
                 Phase::Stopping => "stopping",
                 Phase::Unavailable => "unavailable",
             },
+            session_only: state.session_only,
             revision: state.inventory_revision.to_string(),
             networks: state
                 .networks
                 .into_iter()
                 .map(|choice| Network {
+                    session_only: choice.session_only,
                     index: choice.index,
                     label: choice.label,
                     address: choice.address.to_string(),
@@ -173,7 +177,26 @@ fn start_network(
         revision: parse_id(revision)?,
         index,
         port,
-        auto_listen,
+        mode: if auto_listen {
+            StartMode::Automatic
+        } else {
+            StartMode::Manual
+        },
+    })
+}
+
+#[tauri::command]
+fn trust_network_for_session(
+    pilot: Local<'_>,
+    revision: &str,
+    index: usize,
+    port: u16,
+) -> Result<(), &'static str> {
+    pilot.0.send(Command::Start {
+        revision: parse_id(revision)?,
+        index,
+        port,
+        mode: StartMode::TrustForSession,
     })
 }
 
@@ -279,6 +302,7 @@ pub(super) fn run(assets: EmbeddedAssets) -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             start_network,
+            trust_network_for_session,
             refresh_networks,
             open_network_settings,
             stop_control,

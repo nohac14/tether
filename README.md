@@ -23,22 +23,25 @@ Run `artifacts/Tether-Windows-Test/Tether.exe` on the Windows 11 x64 PC you
 want to control. This unsigned build uses the PC's installed Edge WebView2
 Runtime. It opens a local window and waits for you to select a network.
 
-1. Connect the PC and phone to the same trusted private LAN. The PC can use
-   Wi-Fi or Ethernet. If Tether shows **Public** for your home Wi-Fi, click
-   **Open network settings**, select the connection's **Properties** and
-   set **Network profile type** to **Private** only if you trust everyone
-   on that network. Return to Tether and click **Refresh**. Leave guest
-   and public networks set to Public.
-2. In Tether, select the network and click **Start on this network**. If Windows
-   blocks the connection port, pick another one from **Connection port** and
-   start again. If Windows Firewall asks, allow Tether on private networks only.
+1. Connect the PC and phone to the same trusted home network. The PC can use
+   Wi-Fi or Ethernet. Avoid public hotspots, hotels and guest networks.
+   Traffic is unencrypted. An attacker could read typed text or take control.
+2. Select your network and click **Start on this network**. If Windows marks
+   your trusted LAN **Public**, read the warning and choose **Trust for this
+   session**. This leaves your Windows profile and firewall settings alone.
+   Temporary trust requires a single network profile and a verified IPv4
+   gateway. If unavailable, check your router connection and click **Refresh**.
 3. Scan the QR code with your phone and approve the phone in the Tether
    window. Try the touchpad and keyboard in a normal Windows app.
 4. Click **Stop control** to disconnect. Closing the window keeps Tether running.
    To exit, right-click the Tether icon in the Windows system tray and choose
    **Quit Tether**.
 
-To start the listener automatically when opening Tether, select your private
+Temporary trust ends on Stop, a detected network change, lock, sleep or exit.
+Existing pairings and saved Private settings remain. Windows Firewall can
+still block the phone on a Public profile. Keep the firewall enabled.
+
+To start the listener automatically when opening Tether, select your Private
 network, check **Listen automatically on this network when Tether opens**,
 and click **Start on this network**. Future launches can listen when an
 existing pairing is valid and Windows can verify the same network and PC

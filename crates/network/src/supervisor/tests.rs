@@ -336,6 +336,54 @@ fn start_requires_unchanged_approval_before_and_after_binding() {
 }
 
 #[test]
+fn session_consent_ends_on_router_change_or_loss_even_at_the_same_address() {
+    for replacement in [Some(2), None] {
+        let now = Instant::now();
+        let (mut subject, trace) = fixture(now);
+        let wifi = |evidence| interface("Fixture").with_public_evidence(evidence);
+        subject.driver.records = vec![wifi(Some(1))];
+        subject.request_inventory(now).unwrap();
+        subject.poll_transition(now).unwrap();
+        let snapshot = subject.inventory().current().unwrap();
+        let revision = snapshot.revision();
+        let port = NonZeroU16::new(54321).unwrap();
+        let selection = snapshot.approve_for_session(revision, 0, port).unwrap();
+        subject.start(selection, now).unwrap();
+        subject.safety.result.set(Poll::Ready(Ok(())));
+        for _ in 0..3 {
+            subject.poll_transition(now).unwrap();
+        }
+        let guard = admit(&mut subject, 1, CloseResult::Success, now);
+        subject.driver.records = vec![wifi(replacement)];
+        let later = now + INVENTORY_INTERVAL;
+        subject.poll_transition(later).unwrap();
+        assert_eq!(
+            subject.poll_transition(later),
+            Err(SupervisorError::Interface(InterfaceError::StaleInventory))
+        );
+        assert!(!guard.is_current());
+        assert!(trace.borrow().contains(&Event::Release(
+            ReleaseCause::InterfaceChanged,
+            Some(guard.generation())
+        )));
+        subject.poll_transition(later).unwrap();
+        assert!(trace.borrow().contains(&Event::Close(1)));
+        subject.driver.records = vec![wifi(Some(1))];
+        subject.request_inventory(later).unwrap();
+        subject.poll_transition(later).unwrap();
+        assert_eq!(subject.status(), ListenerStatus::Stopped);
+        assert!(
+            subject
+                .inventory()
+                .current()
+                .unwrap()
+                .approve_for_session(revision, 0, port)
+                .is_err()
+        );
+    }
+}
+
+#[test]
 fn automatic_listener_closes_when_evidence_disappears_and_recovers_with_fresh_evidence() {
     let now = Instant::now();
     let (mut subject, trace) = fixture(now);

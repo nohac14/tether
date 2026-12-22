@@ -99,6 +99,18 @@ li {
 #network-help {
   overflow-wrap: anywhere;
 }
+#session-warning,
+#session-active {
+  border-left: 4px solid #d98b23;
+  padding: 10px 14px;
+  margin: 0 0 16px;
+  background: color-mix(in srgb, #d98b23 10%, var(--panel));
+  color: var(--text);
+}
+#session-warning p {
+  margin: 6px 0;
+  color: inherit;
+}
 #blocked-networks li {
   justify-content: flex-start;
 }

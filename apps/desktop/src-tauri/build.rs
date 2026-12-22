@@ -13,6 +13,7 @@ fn main() -> io::Result<()> {
             "get_autostart_state",
             "set_autostart",
             "start_network",
+            "trust_network_for_session",
             "refresh_networks",
             "open_network_settings",
             "stop_control",

@@ -14,29 +14,42 @@
       </header>
       <section id="setup" hidden>
         <h2>Connect your phone</h2>
-        <p>Use a private network you trust. Connect your phone and PC to that network.</p>
+        <p>Connect your phone and PC to the same trusted home network.</p>
         <div id="network-options" hidden>
           <label for="network">PC network</label>
           <select id="network"></select>
           <label for="port">Connection port</label>
           <select id="port"></select>
-          <label for="auto-listen">
-            <input id="auto-listen" type="checkbox" disabled />
-            Listen automatically on this network when Tether opens
-          </label>
-          <p id="auto-listen-help">Applies after you start the listener and pair a phone.</p>
+          <div id="automatic">
+            <label for="auto-listen">
+              <input id="auto-listen" type="checkbox" disabled />
+              Listen automatically on this network when Tether opens
+            </label>
+            <p id="auto-listen-help">Applies after you start the listener and pair a phone.</p>
+          </div>
+          <div id="session-warning" role="alert" hidden>
+            <strong>Windows marks this network as Public.</strong>
+            <p>
+              Only continue if you trust everyone on this network. Traffic is unencrypted. Someone
+              could read what you type or take control of your PC. Avoid shared hotspots and guest
+              Wi-Fi.
+            </p>
+            Trust ends when you stop control or change networks. Windows settings stay unchanged.
+          </div>
         </div>
         <div id="network-help" role="status" hidden>
           <p id="network-empty" hidden></p>
           <ul id="blocked-networks"></ul>
           <p id="profile-help" hidden>
-            Only on a network you trust, open Windows network settings, select the connection’s
-            <strong>Properties</strong> and set <strong>Network profile type</strong> to
-            <strong>Private</strong>. Then return here and click <strong>Refresh</strong>.
+            Check the connection to your home router and click <strong>Refresh</strong>. Temporary
+            trust needs one network profile and a reachable IPv4 gateway.
           </p>
         </div>
         <div class="actions">
           <button id="start" type="button" disabled hidden>Start on this network</button>
+          <button id="trust" type="button" aria-describedby="session-warning" disabled hidden>
+            Trust for this session
+          </button>
           <button id="network-settings" type="button" hidden>Open network settings</button>
           <button id="refresh" type="button" class="secondary">Refresh</button>
         </div>
@@ -46,6 +59,11 @@
           <h2>Pair a phone</h2>
           <button id="stop" type="button" class="secondary">Stop control</button>
         </div>
+        <p id="session-active" hidden>
+          Public profile · Trusted for this session only. Closing the window keeps control running.
+          Use <strong>Stop control</strong> to end trust. If the page won't open on your phone,
+          Windows Firewall may be blocking connections on this profile.
+        </p>
         <p>Scan this code with your phone, then approve the request here.</p>
         <p id="phone-address" hidden>Phone address <code id="listener-url"></code></p>
         <div class="qr">

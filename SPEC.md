@@ -1181,6 +1181,21 @@ They may not be auto-enabled based solely on a private-looking address.
 
 Interface classification is not a perfect security boundary. The server must still enforce authentication and authorization.
 
+On Windows a trusted home LAN can have a Public profile. A Public profile
+must never start automatically. The desktop may offer **Trust for this
+session** for one connected physical Wi-Fi or Ethernet adapter with a
+single Public network and consistent identity and gateway evidence. Explain
+the unencrypted traffic and require a separate, explicit local action.
+Bind approval to the displayed inventory revision and one listener lifetime.
+Never persist this selection, replace saved Private preferences, recover it
+automatically or change Windows network or firewall settings.
+
+Recheck continuity before and after binding and while listening. On observed
+change, loss of evidence, Stop, lock, suspend or shutdown, retire the grant,
+close admission and sessions and release input. A new listener requires fresh
+consent. Hiding the window keeps the listener running. Pairing and credential
+lifetime rules stay unchanged. Unverified and ambiguous profiles stay blocked.
+
 On interface/address loss, stop admission, release active input state, close
 affected sessions, update listeners and allowed Host/Origin authorities, then
 re-advertise. Never leave a wildcard listener serving an interface the user did
@@ -1414,6 +1429,10 @@ mandatory.
 ### 20.1 Threat model
 
 Tether assumes a trusted private LAN.
+
+Windows profile labels cannot establish trust. The session exception in
+§17.3 applies only when the desktop user trusts the people and devices on
+the LAN. It provides no encryption or protection against hostile peers.
 
 The product must warn users against running it on:
 

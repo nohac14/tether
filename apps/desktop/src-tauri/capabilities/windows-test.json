@@ -9,6 +9,7 @@
     "allow-get-autostart-state",
     "allow-set-autostart",
     "allow-start-network",
+    "allow-trust-network-for-session",
     "allow-refresh-networks",
     "allow-open-network-settings",
     "allow-stop-control",

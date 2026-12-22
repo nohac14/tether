@@ -57,6 +57,87 @@ fn dhcp_row(index: u32) -> MIB_UNICASTIPADDRESS_ROW {
 }
 
 #[test]
+fn public_wifi_consent_requires_matching_evidence_and_cannot_be_saved() {
+    let sample = |network, evidence: Option<u8>| {
+        let mut profiles = Profiles::new();
+        profiles
+            .entry(1)
+            .or_default()
+            .observe(network, NLM_NETWORK_CATEGORY_PUBLIC)
+            .unwrap();
+        let records =
+            translate_records(&[wifi_row(1, HARDWARE_INTERFACE)], &[dhcp_row(1)], profiles)
+                .unwrap();
+        assert_eq!(records[0].profiles.single_network(), Some(network));
+        let ipv4 = |octets| SOCKADDR_INET {
+            Ipv4: SOCKADDR_IN {
+                sin_family: AF_INET,
+                sin_addr: IN_ADDR {
+                    S_un: IN_ADDR_0 {
+                        S_addr: u32::from_ne_bytes(octets),
+                    },
+                },
+                ..Default::default()
+            },
+        };
+        let mut route = windows::Win32::NetworkManagement::IpHelper::MIB_IPFORWARD_ROW2 {
+            InterfaceLuid: NET_LUID_LH { Value: 1 },
+            InterfaceIndex: 1,
+            NextHop: ipv4([192, 0, 2, 1]),
+            ..Default::default()
+        };
+        route.DestinationPrefix.Prefix = ipv4([0; 4]);
+        let lookup = |_, index| {
+            assert_eq!(index, 1);
+            evidence.map(|value| [2, 0, 0, 0, 0, value])
+        };
+        assert!(continuity::from_routes(&records, &[route, route], lookup).is_empty());
+        let networks = continuity::from_routes(&records, &[route], lookup);
+        split_evidence(records, networks)
+    };
+    let mut provider = WindowsInterfaceProvider::default();
+    let port = NonZeroU16::new(54321).unwrap();
+    let generation = NonZeroU64::new(1).unwrap();
+    let snapshot = provider.publish(Ok(sample(1, Some(9)))).unwrap();
+    let record = &snapshot.records()[0];
+    let revision = snapshot.revision();
+    assert!(record.can_trust_for_session());
+    assert_eq!(snapshot.startup_network(record.id()), None);
+    assert!(
+        snapshot
+            .approve(revision, std::slice::from_ref(record.id()), port)
+            .is_err()
+    );
+    assert!(snapshot.approve_for_session(revision, 1, port).is_err());
+    let approval = snapshot.approve_for_session(revision, 0, port).unwrap();
+    for automatic in [false, true] {
+        assert!(
+            approval
+                .project_settings(&tether_config::DesktopSettings::default(), automatic)
+                .is_err()
+        );
+    }
+    let same = provider.publish(Ok(sample(1, Some(9)))).unwrap();
+    assert_eq!(same.revision(), revision);
+    assert!(BindingPlan::new(same, &approval, generation).is_ok());
+    let changed = provider.publish(Ok(sample(1, Some(10)))).unwrap();
+    assert!(BindingPlan::new(changed, &approval, generation).is_err());
+    assert!(changed.approve_for_session(revision, 0, port).is_err());
+    let updated = changed.revision();
+    let moved = provider.publish(Ok(sample(2, Some(10)))).unwrap();
+    assert_ne!(moved.revision(), updated);
+    let unavailable = provider.publish(Ok(sample(2, None))).unwrap();
+    assert!(!unavailable.records()[0].can_trust_for_session());
+    assert!(
+        unavailable
+            .approve_for_session(unavailable.revision(), 0, port)
+            .is_err()
+    );
+    let returned = provider.publish(Ok(sample(1, Some(9)))).unwrap();
+    assert!(BindingPlan::new(returned, &approval, generation).is_err());
+}
+
+#[test]
 fn private_wifi_survives_a_large_filter_stack_without_losing_address_conflicts() {
     let mut rows: Vec<_> = (1..=80).map(|i| wifi_row(i, FILTER_INTERFACE)).collect();
     assert!(rows.len() > MAX_INTERFACES && rows.len() < MAX_NATIVE_INTERFACES);

@@ -266,7 +266,12 @@ The [Preview 6 Wi-Fi checks](manual-tests/2026-11-21-windows-personal-test-build
 cover large filter stacks and blocked profiles in fixtures. The affected
 PC's profile and interface table were unavailable. Verify a Wi-Fi-only PC
 on a trusted network, including profile changes, DHCP assignment, firewall
-access and phone pairing. A Public profile must never enable listening.
+access and phone pairing. A Public profile can never authorize automatic
+listening. [ADR 0008](adr/0008-windows-session-trust.md) permits a trusted
+home LAN with that label for one explicitly confirmed listener. Test gateway
+neighbor cache expiry, profile changes at the same address and Windows
+Firewall blocks. Missing evidence can interrupt a session. Sampling may miss
+brief changes and network identifiers can be spoofed. R-001 still applies.
 
 The [listener supervisor checkpoint](manual-tests/2026-11-20-listener-supervisor.md)
 adds loopback authority revocation and mock dispatcher release evidence.

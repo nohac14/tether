@@ -1,4 +1,4 @@
-use super::super::prefix;
+use super::super::{DefaultExclusion, NetworkProfile, prefix};
 use super::{BTreeMap, Interface, MibTable, WindowsRecord};
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, Ipv4Addr};
@@ -31,12 +31,23 @@ pub(super) fn sample(
         }
         slice::from_raw_parts((&raw const (*table).Table).cast(), count)
     };
+    from_routes(records, entries, router_address)
+}
+
+pub(super) fn from_routes(
+    records: &[WindowsRecord],
+    entries: &[MIB_IPFORWARD_ROW2],
+    lookup: impl Fn(SOCKADDR_INET, u32) -> Option<[u8; 6]>,
+) -> BTreeMap<ApprovedInterfaceId, NetworkFingerprint> {
     records
         .iter()
         .filter_map(|record| {
             let interface = &record.interface;
-            let profile = record.profiles.private_network()?;
-            if interface.default_exclusion().is_some() {
+            let profile = record.profiles.single_network()?;
+            if !matches!(
+                interface.default_exclusion(),
+                None | Some(DefaultExclusion::PublicProfile)
+            ) {
                 return None;
             }
             let local = interface
@@ -60,7 +71,7 @@ pub(super) fn sample(
             {
                 return None;
             }
-            let mac = router_address(route.NextHop, index)?;
+            let mac = lookup(route.NextHop, index)?;
             let network = fingerprint(profile, interface, gateway, mac);
             Some((interface.id().clone(), network))
         })
@@ -99,7 +110,11 @@ fn fingerprint(
     mac: [u8; 6],
 ) -> NetworkFingerprint {
     let mut hash = Sha256::new();
-    hash.update(b"tether-windows-startup-v1");
+    if interface.status().profile == NetworkProfile::Public {
+        hash.update(b"tether-windows-session-v1");
+    } else {
+        hash.update(b"tether-windows-startup-v1");
+    }
     hash.update(profile.to_be_bytes());
     hash.update(gateway.octets());
     hash.update(mac);

@@ -381,6 +381,17 @@ needs independent continuity evidence before automatic restoration. The
 diagnostic reports only aggregate counts. See the
 [Windows profile checkpoint](../manual-tests/2026-11-20-windows-network-profiles-and-tcp.md).
 
+For [temporary Windows approval](../adr/0008-windows-session-trust.md)
+both samples must agree on a single Public profile, eligible physical link,
+local addresses and prefixes, unique on-link IPv4 default gateway and its
+resolved link-layer address. The provider keeps a separate fingerprint in
+memory as part of the interface record. Changes retire the inventory
+revision even when the local address stays the same. Only
+`approve_for_session` accepts this record. It cannot be projected into
+settings or restored on startup. Normal binding, peer, pairing, Host,
+Origin and session checks apply. An observed change closes the generation
+through the existing release path without scheduling recovery.
+
 The Windows provider owns one worker and one outstanding native request.
 The supervisor starts and polls refreshes without waiting for Windows.
 Timeout or read failure retires the current inventory. Cancellation or

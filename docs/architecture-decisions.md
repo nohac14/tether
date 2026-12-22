@@ -69,6 +69,10 @@ IPv6 interfaces can otherwise cause unintended exposure.
 listener reconciliation, authority-list rebuilding, and mDNS re-advertisement.
 Firewall rules remain defense in depth.
 
+[ADR 0008](adr/0008-windows-session-trust.md) permits explicit approval
+for one listener on a trusted LAN Windows labels Public. Automatic listening
+continues to require verified Private network continuity.
+
 ### D-04 — X11 text support is capability-limited
 
 **Decision:** Guarantee X11 physical keys and text representable by the active

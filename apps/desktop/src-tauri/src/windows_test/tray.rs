@@ -65,12 +65,13 @@ impl Tray {
 pub(super) fn label(view: &Snapshot) -> &'static str {
     match view.phase {
         Phase::Startup => "Starting",
-        Phase::ChooseNetwork if view.networks.is_empty() => "Waiting for a private network",
+        Phase::ChooseNetwork if view.networks.is_empty() => "Waiting for a network",
         Phase::ChooseNetwork => "Ready to connect",
         Phase::Starting => "Starting control",
         Phase::Listening if view.controlling => "Phone in control",
         Phase::Listening if !view.phones.is_empty() => "Pairing approval requested",
         Phase::Listening if view.connected > 0 => "Phone connected",
+        Phase::Listening if view.session_only => "Listening for this session",
         Phase::Listening => "Listening",
         Phase::Stopping => "Stopping control",
         Phase::Unavailable => "Control unavailable",

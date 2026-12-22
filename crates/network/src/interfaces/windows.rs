@@ -170,12 +170,24 @@ fn read_consistent_records() -> Result<NetworkSample, InterfaceError> {
     if first != second {
         return Err(InterfaceError::ProviderChanged);
     }
-    let mut startup_networks = continuity::sample(&second);
-    startup_networks.retain(|id, network| first_networks.get(id) == Some(network));
-    Ok(NetworkSample {
-        records: second,
+    let mut networks = continuity::sample(&second);
+    networks.retain(|id, network| first_networks.get(id) == Some(network));
+    Ok(split_evidence(second, networks))
+}
+
+fn split_evidence(
+    mut records: Vec<WindowsRecord>,
+    mut startup_networks: BTreeMap<ApprovedInterfaceId, NetworkFingerprint>,
+) -> NetworkSample {
+    for record in &mut records {
+        if record.interface.status().profile == super::NetworkProfile::Public {
+            record.interface.session_network = startup_networks.remove(record.interface.id());
+        }
+    }
+    NetworkSample {
+        records,
         startup_networks,
-    })
+    }
 }
 
 struct MibTable<T>(NonNull<T>);
