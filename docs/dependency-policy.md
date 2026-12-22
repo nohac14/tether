@@ -29,7 +29,7 @@ cost have been reviewed.
   `micromark-extension-math>katex` 0.18.2. Their compatibility tests belong to
   the mandatory unit gate. Reevaluate the overrides when upstream ranges catch
   up; do not expand them to unrelated consumers or silently alter direct pins.
-- The 2026-11-14 scoped remediation also fixes minimatch at 11.0.1 only beneath
+- The scoped minimatch remediation, refreshed 2026-12-22, pins 11.0.10 only beneath
   `eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree` and
   `markdownlint-cli`. Preserve all four consumer-resolution/behavior regressions
   and the bounded preprocessing regression; no global override is approved.

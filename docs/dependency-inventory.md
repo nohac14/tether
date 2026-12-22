@@ -5,6 +5,32 @@
 - **Source of truth:** committed `Cargo.lock` and `pnpm-lock.yaml`
 - **Scope:** bootstrap development inventory; PK-005 owns the release SBOM
 
+## Windows Preview 6 refresh on 2026-12-22
+
+The Windows release audit flagged `cookie` 0.18.2 and `serde_json` 1.0.151.
+The updated lockfile changes only those two versions and checksums. The
+protocol fixture pin follows the same JSON parser. No new crate, native
+library, feature or procedural macro was added. The JSON build script writes
+versioned private module shims under Cargo's output directory. Windows
+target advisories, bans, licenses and sources passed with cargo-deny 0.20.2.
+The audit still warns about existing duplicate versions and yanked
+`pin-project-lite` 0.2.17 and `serde`, `serde_core` and `serde_derive` 1.0.229.
+The dependency notices include the new versions and source locations.
+
+The owner approved updating build tools after the full npm audit reported
+seven findings. The four existing minimatch overrides now use 11.0.10
+(BlueOak-1.0.0). The initially proposed 11.0.8 was itself covered by
+[GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w).
+The updated matcher rejects excessive splits. The bounded regression verifies
+all 16 allowed rows and a RangeError before allocating a seventeenth.
+Vite 8.1.7 requires newer Rolldown. The lock resolves Rolldown and its
+platform bindings to 1.1.8 (MIT), including the optional WASM binding's
+`@napi-rs/wasm-runtime` 1.1.6. The lint dependencies resolve `cross-spawn`
+7.1.2 (MIT) and `semver` 7.8.6 (ISC). No global overrides were added.
+The frozen scripts-disabled install and full npm audit passed. Only the
+Windows x64 native build tool was exercised. These build and lint tools
+are excluded from the embedded mobile runtime.
+
 ## Rust registry graph
 
 All resolved external Rust packages come from
@@ -18,7 +44,8 @@ The graph was enumerated with `cargo metadata --format-version 1 --locked`.
 | `libc` | 0.2.190 | MIT OR Apache-2.0 | Target-gated system API bindings used by `getrandom`; approved. |
 | `r-efi` | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | Target-gated UEFI entropy support; accepted under the MIT/Apache alternatives and not built for current desktop targets. |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | Direct typed serialization API for local settings and closed pairing request envelopes. |
-| `serde_json` | 1.0.151 | MIT OR Apache-2.0 | Direct strict JSON parser for settings and the two HTTP pairing routes. The pairing parser checks a 4,096-byte body limit before decoding. PR-005 also uses the same locked version for synthetic fixtures. |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Direct strict JSON parser for settings and the two HTTP pairing routes. The pairing parser checks a 4,096-byte body limit before decoding. PR-005 also uses the same locked version for synthetic fixtures. |
+| `cookie` | 0.18.3 | MIT OR Apache-2.0 | Transitive dependency of the Windows Tauri webview stack. |
 | `serde_core` | 1.0.229 | MIT OR Apache-2.0 | Serde traits transitive; approved. |
 | `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | Serde procedural macros; build-time code, approved for closed storage types. |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | Procedural-macro token support; transitive, approved. |
@@ -115,7 +142,7 @@ The restored listener supervisor adds a development-only edge to the local
 backend and reserved dispatcher release ticket. The production listener
 depends on the core's safety interface and adds no input backend dependency.
 
-The desktop build uses the already locked Vite 8.1.6 through pinned Node.js.
+The desktop build uses the locked Vite 8.1.7 through pinned Node.js.
 The local Cargo build script calls the workspace builder. It disables Vite
 public file copying, inlining and sourcemaps, then validates the emitted
 manifest and stages only the checked asset bytes and include paths. The

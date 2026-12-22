@@ -40,7 +40,7 @@ describe("owner-approved scoped glob remediation", () => {
     expect(rootRequire("typescript-eslint/package.json").version).toBe("8.71.1");
     expect(rootRequire("markdownlint-cli/package.json").version).toBe("0.49.1");
     for (const require of consumers)
-      expect(require("minimatch/package.json").version).toBe("11.0.1");
+      expect(require("minimatch/package.json").version).toBe("11.0.10");
   });
   it("preserves brace, dotfile, ignore and Windows-style path matching for each consumer", () => {
     for (const require of consumers) {
@@ -67,7 +67,22 @@ describe("owner-approved scoped glob remediation", () => {
   });
   it("bounds the advisory's preprocessing expansion with the explicit supported budget", () => {
     const entry = eslintRequire.resolve("minimatch");
-    const code = `const {Minimatch}=require(${JSON.stringify(entry)}); const matcher=new Minimatch('safe',{optimizationLevel:2,braceExpandMax:16}); const parts=matcher.firstPhasePreProcess([('**/../a/b/'.repeat(8)+'z').split('/')]); if(parts.length>16)process.exit(1); process.stdout.write(String(parts.length));`;
+    // The patched matcher rejects over-budget splits instead of returning a
+    // partial match. Check both a complete expansion and the original overflow.
+    const code = `
+      const assert = require("node:assert/strict");
+      const { Minimatch } = require(${JSON.stringify(entry)});
+      const matcher = new Minimatch("safe", { optimizationLevel: 2, braceExpandMax: 16 });
+      const rows = (count) => [("**/../a/b/".repeat(count) + "z").split("/")];
+      assert.equal(matcher.firstPhasePreProcess(rows(4)).length, 16);
+      const parts = rows(8);
+      assert.throws(() => matcher.firstPhasePreProcess(parts), {
+        name: "RangeError",
+        message: /too many patterns/,
+      });
+      assert.equal(parts.length, 16);
+      process.stdout.write(String(parts.length));
+    `;
     const result = spawnSync(process.execPath, ["--max-old-space-size=128", "-e", code], {
       encoding: "utf8",
       timeout: 5000,

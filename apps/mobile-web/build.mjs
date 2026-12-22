@@ -9,8 +9,8 @@ export async function buildMobile() {
     throw new Error("Tether mobile build requires pinned Node 24.19.0.");
   }
   const { build, version } = await import("vite");
-  if (version !== "8.1.6") {
-    throw new Error("Tether mobile build requires locked Vite 8.1.6.");
+  if (version !== "8.1.7") {
+    throw new Error("Tether mobile build requires locked Vite 8.1.7.");
   }
   const output = await build({
     root: project,
