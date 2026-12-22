@@ -23,8 +23,12 @@ Run `artifacts/Tether-Windows-Test/Tether.exe` on the Windows 11 x64 PC you
 want to control. This unsigned build uses the PC's installed Edge WebView2
 Runtime. It opens a local window and waits for you to select a network.
 
-1. Connect the PC and phone to the same trusted private LAN. Ethernet on the
-   PC and Wi-Fi on the phone work if both connect to the same LAN.
+1. Connect the PC and phone to the same trusted private LAN. The PC can use
+   Wi-Fi or Ethernet. If Tether shows **Public** for your home Wi-Fi, click
+   **Open network settings**, select the connection's **Properties** and
+   set **Network profile type** to **Private** only if you trust everyone
+   on that network. Return to Tether and click **Refresh**. Leave guest
+   and public networks set to Public.
 2. In Tether, select the network and click **Start on this network**. If Windows
    blocks the connection port, pick another one from **Connection port** and
    start again. If Windows Firewall asks, allow Tether on private networks only.

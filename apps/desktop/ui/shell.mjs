@@ -37,15 +37,25 @@ async function command(name, args) {
   busy = true;
   try {
     await invoke(name, args);
-    report();
+    report(state?.notice);
   } catch {
-    report("Tether could not complete that request. Try again.");
+    report(
+      name === "open_network_settings"
+        ? "Open Settings → Network & internet in Windows."
+        : "Tether could not complete that request. Try again.",
+    );
   } finally {
     busy = false;
   }
 }
 
-function updateNetworks(networks) {
+const networkReasons = {
+  public: "Windows marks this network as Public.",
+  unverified: "Windows could not confirm a Private profile. Check the connection’s properties.",
+  noAddress: "No usable IP address yet. Reconnect to the network and click Refresh.",
+};
+
+function updateNetworks({ networks, blockedNetworks, revision }) {
   const earlier = select.value;
   const options = networks.map(({ index, label, address }) => {
     const option = document.createElement("option");
@@ -55,6 +65,28 @@ function updateNetworks(networks) {
   });
   select.replaceChildren(...options);
   if (options.some((option) => option.value === earlier)) select.value = earlier;
+  const available = options.length > 0;
+  byId("network-options").hidden = !available;
+  start.disabled = !available;
+  start.hidden = !available;
+  byId("network-help").hidden = available && !blockedNetworks.length;
+  byId("network-empty").textContent =
+    revision === "0"
+      ? "Checking Windows network connections…"
+      : "Connect to Wi-Fi or Ethernet, then click Refresh.";
+  byId("blocked-networks").replaceChildren(
+    ...blockedNetworks.map(({ label, reason }) => {
+      const row = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = label;
+      row.append(name, networkReasons[reason]);
+      return row;
+    }),
+  );
+  byId("profile-help").hidden = !blockedNetworks.some(({ reason }) => reason === "public");
+  const settings = byId("network-settings");
+  settings.hidden = available && !blockedNetworks.length;
+  settings.classList.toggle("secondary", available);
 }
 
 function updateAutoListen(view) {
@@ -132,6 +164,10 @@ function updateApprovals(view) {
 
 function display(view) {
   status.textContent = view.controlling ? "Phone in control" : phaseLabels[view.phase];
+  if (view.phase === "choose" && !view.networks.length) {
+    status.textContent =
+      view.revision === "0" && !view.notice ? "Checking networks" : "Setup needed";
+  }
   setup.hidden = view.phase !== "choose";
   pair.hidden = view.phase !== "listening";
   byId("phone-address").hidden = !view.listeningAddress;
@@ -140,7 +176,11 @@ function display(view) {
   byId("paired").hidden = view.paired === 0;
   byId("paired-count").textContent =
     view.paired + (view.paired === 1 ? " paired phone" : " paired phones");
-  if (state?.revision !== view.revision) updateNetworks(view.networks);
+  if (state?.revision !== view.revision || state?.phase !== view.phase) updateNetworks(view);
+  byId("network-empty").hidden =
+    view.networks.length > 0 ||
+    view.blockedNetworks.length > 0 ||
+    (view.revision === "0" && !!view.notice);
   if (state?.port !== view.port) {
     port.replaceChildren(
       ...Array.from(new Set([...view.ports, view.port]), (number) => {
@@ -152,11 +192,8 @@ function display(view) {
     );
     port.value = String(view.port);
   }
-  start.disabled = !view.networks.length;
   updateAutoListen(view);
-  if (!view.networks.length && view.phase === "choose" && !view.notice) {
-    report("No private Wi-Fi or Ethernet network is available. Refresh after connecting.");
-  } else if (view.notice !== state?.notice || view.revision !== state?.revision) {
+  if (view.notice !== state?.notice || view.revision !== state?.revision) {
     report(view.notice);
   }
   pairState.textContent = view.qr
@@ -184,6 +221,9 @@ select.addEventListener("change", () => {
 });
 byId("refresh").addEventListener("click", () => {
   void command("refresh_networks");
+});
+byId("network-settings").addEventListener("click", () => {
+  void command("open_network_settings");
 });
 byId("stop").addEventListener("click", () => {
   void command("stop_control");

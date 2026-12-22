@@ -253,7 +253,7 @@ contract/tests and load evidence, never a silent retry without limits.
 
 | Resource | Initial maximum / deadline |
 | --- | --- |
-| Interface snapshot | 64 interfaces, 32 addresses each, 256-byte ID / 128-byte name, 32 selected IDs, 64 planned listener addresses. Windows examines at most 128 profile connections with a 2 s refresh wait budget. Provider overflow fails closed. |
+| Interface snapshot | 64 interfaces, 32 addresses each, 256-byte ID / 128-byte name, 32 selected IDs, 64 planned listener addresses. Windows examines at most 512 native interface rows, 2,048 address rows and 128 profile connections per sample with a 2 s refresh wait budget. Provider overflow fails closed. |
 | TCP/HTTP connections | 64 global, 8 per canonical peer; at most one HTTP request executing per connection |
 | Request target / headers | 1,024 target bytes; 32 headers; 16 KiB aggregate, 4 KiB per value; 2 KiB cookie header |
 | HTTP deadlines | Headers 5 s; body 5 s; whole request 10 s; idle keep-alive 10 s; at most 32 requests per HTTP connection |
@@ -363,6 +363,13 @@ It keeps native allocations in an owned module and performs two bounded
 collections per refresh to detect observed inconsistencies. The address policy
 rejects ambiguous literal bindings across the entire inventory and requires an
 on-link peer for the exact bound address and active generation.
+
+IP Helper can return many [filter module rows](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_row2)
+per adapter. Windows joins the complete bounded tables by LUID and verifies
+the indexes before excluding addressless filter modules from the 64-interface
+snapshot limit. A filter with any assigned address stays in the inventory
+for duplicate-address checks and cannot become a physical candidate. No
+table is truncated. See the [Wi-Fi checks](../manual-tests/2026-11-21-windows-personal-test-build.md#windows-wi-fi-detection).
 
 IP Helper supplies link and address facts. Network List Manager associates
 active network categories with adapter GUIDs. An unambiguous private profile

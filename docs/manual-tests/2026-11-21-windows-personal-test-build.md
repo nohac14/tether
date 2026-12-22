@@ -186,3 +186,49 @@ removed the network evidence, verified that the old transport lost
 authority, and restored the evidence before reopening a fresh generation.
 The Windows tests also checked the retry spacing and deadline. The
 specific trigger on the owner's PC remains unconfirmed.
+
+## Windows Wi-Fi detection
+
+On 2026-12-22 the owner reported an empty network list on a Wi-Fi PC.
+The affected PC was unavailable for diagnosis. On the development PC the
+read-only IP Helper scan returned 59 rows including 36 filter modules.
+Wi-Fi was disconnected. The updated provider retained 23 interfaces, four
+usable addresses, one private proposal and a stable revision across scans.
+It did not change Windows settings.
+
+Synthetic tests placed a private Wi-Fi adapter after 80 filter modules,
+then assigned a conflicting address to a filter and checked that binding
+failed. A 512-row table retained all 64 real adapters at the end. A 65th
+non-filter adapter or inconsistent index failed the scan. The desktop
+tests covered private, public, unverified, link-local-only and mixed
+connections and removal of outdated choices.
+
+Headless Edge 159.0.4402.72 exercised the actual desktop UI with simulated
+IPC. It checked blocked profile guidance, the settings command, Refresh,
+manual start after switching to Private, clearing a stale selection on
+return to Public, and recovery from a failed scan. This did not change a
+real Windows network profile.
+
+An older mobile layout probe expected Disconnected before the page's
+initial connection attempt. The updated probe waited for the five-second
+deadline, verified Reconnect and simulated page suspension to check
+Disconnected. At 320 CSS pixels the extra button pushed the right strip
+about 50 pixels off-screen. With the header wrapping, both strip sides,
+the neutral corner and the gutter passed in Edge at 320×568, 390×844,
+780×375 and 768×1024. Resizing and preference reload also passed.
+
+The unsigned x64 executable verified its embedded phone bundle. With no
+paired devices, WebView2 showed one eligible network, reflected the saved
+opt-in, rejected a malformed revision and stayed idle. Refresh, tray
+reopen, second launch and Quit passed. The workspace passed 315 Rust
+tests, 219 Vitest tests and four scanner tests. The opt-in fixture writer
+stayed ignored. No native input, real phone, signed installer, Windows
+Settings launch or physical Wi-Fi profile switch was tested.
+
+To verify on hardware, connect only Wi-Fi on a trusted home LAN. Check that
+a Public profile gives guidance without Start. Use **Open network settings**
+to check **Properties** for that connection. Only on a trusted network,
+select Private and return to Tether. Verify that **Refresh** offers Wi-Fi
+with its current address, that listening requires approval, and that the
+phone can load the QR address and pair. Stop control and check that the
+listener closes. This physical test remains open.

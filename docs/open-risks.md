@@ -262,6 +262,12 @@ automatic startup. Qualification across boots, Wi-Fi and multiple adapters
 remains open. Physical DHCP, Windows firewall behavior and native IPv6 LAN
 reachability also remain open.
 
+The [Preview 6 Wi-Fi checks](manual-tests/2026-11-21-windows-personal-test-build.md#windows-wi-fi-detection)
+cover large filter stacks and blocked profiles in fixtures. The affected
+PC's profile and interface table were unavailable. Verify a Wi-Fi-only PC
+on a trusted network, including profile changes, DHCP assignment, firewall
+access and phone pairing. A Public profile must never enable listening.
+
 The [listener supervisor checkpoint](manual-tests/2026-11-20-listener-supervisor.md)
 adds loopback authority revocation and mock dispatcher release evidence.
 The production session and input coordinator, timing under actual LAN

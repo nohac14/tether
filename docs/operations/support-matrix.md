@@ -1,6 +1,6 @@
 # Current implementation and validation matrix
 
-**Date:** 2026-11-21
+**Date:** 2026-12-22
 
 **Release claim:** None. The complete Tether application is not yet built or
 validated end to end. Availability, compilation, inert tests, and a successful
@@ -77,3 +77,8 @@ Windows. See the [Windows test record](../manual-tests/2026-11-21-windows-person
 The Windows test build also supports opting into automatic listening on a
 verified private network with an existing pairing. Initial native coverage
 uses a private Ethernet network on one PC.
+
+Preview 6 has [Windows Wi-Fi detection tests](../manual-tests/2026-11-21-windows-personal-test-build.md#windows-wi-fi-detection)
+with synthetic adapter tables and a simulated desktop in Edge. The local
+read-only Windows scan had Ethernet connected and Wi-Fi disconnected.
+Physical Wi-Fi-only setup, phone reachability and profile changes remain open.

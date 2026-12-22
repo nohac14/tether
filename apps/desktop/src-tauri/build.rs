@@ -14,6 +14,7 @@ fn main() -> io::Result<()> {
             "set_autostart",
             "start_network",
             "refresh_networks",
+            "open_network_settings",
             "stop_control",
             "new_code",
             "decide_phone",

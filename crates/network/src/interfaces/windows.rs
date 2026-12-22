@@ -36,6 +36,9 @@ use windows::Win32::Networking::WinSock::{
 const HARDWARE_INTERFACE: u8 = 1 << 0;
 const FILTER_INTERFACE: u8 = 1 << 1;
 const LINK_UNAVAILABLE: u8 = (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6);
+// IP Helper also returns NDIS filter modules, often several per Wi-Fi adapter.
+// Bound that native table separately from the published interface inventory.
+const MAX_NATIVE_INTERFACES: usize = 512;
 const MAX_NATIVE_ADDRESSES: usize = MAX_INTERFACES * MAX_ADDRESSES_PER_INTERFACE;
 const REFRESH_DEADLINE: Duration = Duration::from_secs(2);
 
@@ -208,7 +211,7 @@ impl MibTable<MIB_IF_TABLE2> {
         // before borrowing rows from this live allocation.
         unsafe {
             let count = (*table).NumEntries as usize;
-            if count > MAX_INTERFACES {
+            if count > MAX_NATIVE_INTERFACES {
                 return Err(InterfaceError::InventoryLimit);
             }
             Ok(slice::from_raw_parts(
@@ -237,7 +240,7 @@ impl MibTable<MIB_UNICASTIPADDRESS_TABLE> {
     }
 }
 
-fn read_records(mut profiles: Profiles) -> Result<Vec<WindowsRecord>, InterfaceError> {
+fn read_records(profiles: Profiles) -> Result<Vec<WindowsRecord>, InterfaceError> {
     // SAFETY: Each call receives a valid writable out-pointer, initialized to
     // null. On success the returned allocation transfers to the MibTable.
     let interfaces =
@@ -250,7 +253,14 @@ fn read_records(mut profiles: Profiles) -> Result<Vec<WindowsRecord>, InterfaceE
     let addresses = addresses
         .as_ref()
         .map_or(Ok([].as_slice()), MibTable::addresses)?;
+    translate_records(interfaces, addresses, profiles)
+}
 
+fn translate_records(
+    interfaces: &[MIB_IF_ROW2],
+    addresses: &[MIB_UNICASTIPADDRESS_ROW],
+    mut profiles: Profiles,
+) -> Result<Vec<WindowsRecord>, InterfaceError> {
     let mut rows = BTreeMap::new();
     let mut indexes = BTreeMap::new();
     for interface in interfaces {
@@ -276,6 +286,14 @@ fn read_records(mut profiles: Profiles) -> Result<Vec<WindowsRecord>, InterfaceE
         assigned.push(translate_address(address)?);
     }
 
+    // Join the complete address table first. Even an ineligible interface must
+    // remain visible to BindingPlan if it shares an address with a candidate.
+    rows.retain(|_, (row, assigned)| {
+        row.InterfaceAndOperStatusFlags._bitfield & FILTER_INTERFACE == 0 || !assigned.is_empty()
+    });
+    if rows.len() > MAX_INTERFACES {
+        return Err(InterfaceError::InventoryLimit);
+    }
     rows.into_iter()
         .map(|(luid, (row, addresses))| {
             let profiles = profiles

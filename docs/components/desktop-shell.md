@@ -242,6 +242,15 @@ autostart, single-instance mechanics, permissions, and quit on each claimed OS.
 
 ## Windows personal build
 
+The setup screen separates selectable private connections from connected
+physical adapters with a public or unverified profile or no usable address.
+Only a label and a closed reason are sent for each blocked adapter. The core
+rechecks the current revision, profile and address on every start. The local
+main window can invoke `open_network_settings` with no parameters to open
+[Windows Network & internet](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)
+at the fixed `ms-settings:network-status` URI. Tether never edits a profile
+or firewall rule. A successful scan clears any previous scan error.
+
 Closing the main window leaves its tray icon, listener and session monitor
 running. Left-click the icon to reopen the window. Right-click for status,
 Stop control and listening, or Quit Tether. Launching the executable again

@@ -18,7 +18,9 @@ use tether_input_core::{DispatcherConfig, InputBackend, InputDispatcher};
 use tether_input_windows::WindowsBackend;
 use tether_network::assets::EmbeddedAssets;
 use tether_network::http1::StaticHttpServer;
-use tether_network::interfaces::{ApprovedSelection, Interface, InterfaceInventory};
+use tether_network::interfaces::{
+    ApprovedSelection, DefaultExclusion, Interface, InterfaceError, InterfaceInventory,
+};
 use tether_network::supervisor::{ListenerStatus, ListenerSupervisor, SupervisorError};
 use tether_network::windows_tcp::{TcpError, TcpOperation, WindowsListenerDriver};
 use tether_pairing::{ApprovalDecision, HostScope};
@@ -77,6 +79,20 @@ pub struct NetworkChoice {
     pub auto_listen_saved: bool,
 }
 
+// Display only. A blocked adapter has no selection index or listener address.
+#[derive(Clone)]
+pub struct BlockedNetwork {
+    pub label: String,
+    pub reason: NetworkBlock,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum NetworkBlock {
+    Public,
+    Unverified,
+    NoAddress,
+}
+
 #[derive(Clone)]
 pub struct PendingPhone {
     pub id: u64,
@@ -88,6 +104,7 @@ pub struct PendingPhone {
 pub struct Snapshot {
     pub phase: Phase,
     pub networks: Vec<NetworkChoice>,
+    pub blocked_networks: Vec<BlockedNetwork>,
     pub inventory_revision: u64,
     pub port: u16,
     pub generation: u64,
@@ -105,6 +122,7 @@ impl Default for Snapshot {
         Self {
             phase: Phase::Startup,
             networks: Vec::new(),
+            blocked_networks: Vec::new(),
             inventory_revision: 0,
             port: DEFAULT_PORT,
             generation: 0,
@@ -282,6 +300,7 @@ struct Reactor {
     active: Option<NonZeroU64>,
     offer: Option<(String, Instant)>,
     notice: Option<&'static str>,
+    inventory_error: Option<&'static str>,
     automatic_listen: Option<AutomaticListen>,
     next_network_recovery: Option<Instant>,
 }
@@ -341,6 +360,7 @@ fn run(
         active: None,
         offer: None,
         notice: None,
+        inventory_error: None,
         automatic_listen,
         next_network_recovery: None,
     };
@@ -457,7 +477,7 @@ impl Reactor {
         if self.listener.status() == ListenerStatus::Stopped
             && self.listener.request_inventory(now).is_err()
         {
-            self.notice = Some("Could not read Windows network interfaces.");
+            self.inventory_error = Some("Could not read Windows network interfaces.");
         }
     }
 
@@ -478,9 +498,7 @@ impl Reactor {
         {
             // The failed refresh already retired the cached inventory.
             // A later refresh can still verify the network within this window.
-            if self.automatic_listen.is_none() && self.notice.is_none() {
-                self.notice = Some(transition_notice(error, false));
-            }
+            self.inventory_error = Some(transition_notice(error, false));
             return;
         }
         let recovering_live = self.active.is_some()
@@ -558,7 +576,7 @@ impl Reactor {
             .records()
             .iter()
             .find(|record| record.id() == id)?;
-        let address = eligible(record)?;
+        let address = eligible(record).ok()?;
         let host = HostScope::ip(address);
         if !has_paired_phone(&self.store, Some(&host), SystemTime::now()) {
             return None;
@@ -662,7 +680,7 @@ impl Reactor {
             .records()
             .get(index)
             .ok_or("Select a current private network.")?;
-        let address = eligible(record).ok_or("Select a current private network.")?;
+        let address = eligible(record).map_err(|_| "Select a current private network.")?;
         let current = self
             .store
             .snapshot()
@@ -762,11 +780,14 @@ impl Reactor {
             .store
             .snapshot()
             .map(tether_config::SettingsSnapshot::settings);
-        let (inventory_revision, networks) = if phase == Phase::ChooseNetwork {
+        let (inventory_revision, networks, blocked_networks) = if phase == Phase::ChooseNetwork {
             network_choices(self.listener.inventory(), settings)
         } else {
-            (0, Vec::new())
+            (0, Vec::new(), Vec::new())
         };
+        if inventory_revision != 0 || phase != Phase::ChooseNetwork {
+            self.inventory_error = None;
+        }
         let phones = self
             .active
             .and_then(|generation| self.pairing.approvals(generation, now).ok())
@@ -795,6 +816,7 @@ impl Reactor {
             *view = Snapshot {
                 phase,
                 networks,
+                blocked_networks,
                 inventory_revision,
                 port,
                 generation: self.active.map_or(0, NonZeroU64::get),
@@ -807,7 +829,7 @@ impl Reactor {
                     .map_or(0, |value| value.devices().len()),
                 connected: session.connections,
                 controlling: session.has_owner,
-                notice: self.notice.or(self
+                notice: self.notice.or(self.inventory_error).or(self
                     .automatic_listen
                     .map(|_| "Checking the saved private network.")),
             };
@@ -837,6 +859,9 @@ fn transition_notice(error: SupervisorError<TcpError>, starting_or_active: bool)
         }) => {
             "Windows blocked this port or another app is using it. Choose a different connection port and click Start again."
         }
+        SupervisorError::Interface(InterfaceError::InventoryLimit) if !starting_or_active => {
+            "Windows reported too many network entries. Disconnect unused adapters and click Refresh."
+        }
         SupervisorError::Interface(_) if !starting_or_active => {
             "Could not read Windows network interfaces. Click Refresh and try again."
         }
@@ -853,9 +878,9 @@ fn transition_notice(error: SupervisorError<TcpError>, starting_or_active: bool)
     }
 }
 
-fn eligible(interface: &Interface) -> Option<IpAddr> {
-    if interface.default_exclusion().is_some() {
-        return None;
+fn eligible(interface: &Interface) -> Result<IpAddr, DefaultExclusion> {
+    if let Some(reason) = interface.default_exclusion() {
+        return Err(reason);
     }
     interface
         .addresses()
@@ -863,6 +888,7 @@ fn eligible(interface: &Interface) -> Option<IpAddr> {
         .filter(|address| address.is_usable())
         .min_by_key(|address| address.address().is_ipv6())
         .map(tether_network::interfaces::AssignedAddress::address)
+        .ok_or(DefaultExclusion::NoUsableAddress)
 }
 
 fn has_paired_phone(store: &SettingsStore, host: Option<&HostScope>, now: SystemTime) -> bool {
@@ -877,41 +903,158 @@ fn has_paired_phone(store: &SettingsStore, host: Option<&HostScope>, now: System
 fn network_choices(
     inventory: &InterfaceInventory,
     settings: Option<&DesktopSettings>,
-) -> (u64, Vec<NetworkChoice>) {
-    inventory.current().map_or_else(
-        || (0, Vec::new()),
-        |snapshot| {
-            let choices = snapshot
-                .records()
-                .iter()
-                .enumerate()
-                .filter_map(|(index, record)| {
-                    let address = eligible(record)?;
-                    let network = snapshot.startup_network(record.id());
-                    Some(NetworkChoice {
-                        index,
-                        label: record.name().to_owned(),
-                        address,
-                        auto_listen_available: network.is_some(),
-                        auto_listen_saved: network.is_some()
-                            && settings.is_some_and(|settings| {
-                                settings.approved_interfaces() == std::slice::from_ref(record.id())
-                                    && settings.startup_network() == network
-                            }),
-                    })
-                })
-                .collect();
-            (snapshot.revision(), choices)
-        },
-    )
+) -> (u64, Vec<NetworkChoice>, Vec<BlockedNetwork>) {
+    let Some(snapshot) = inventory.current() else {
+        return (0, Vec::new(), Vec::new());
+    };
+    let mut choices = Vec::new();
+    let mut blocked = Vec::new();
+    for (index, record) in snapshot.records().iter().enumerate() {
+        match eligible(record) {
+            Ok(address) => {
+                let network = snapshot.startup_network(record.id());
+                choices.push(NetworkChoice {
+                    index,
+                    label: record.name().to_owned(),
+                    address,
+                    auto_listen_available: network.is_some(),
+                    auto_listen_saved: network.is_some()
+                        && settings.is_some_and(|settings| {
+                            settings.approved_interfaces() == std::slice::from_ref(record.id())
+                                && settings.startup_network() == network
+                        }),
+                });
+            }
+            Err(exclusion) => {
+                let reason = match exclusion {
+                    DefaultExclusion::PublicProfile => NetworkBlock::Public,
+                    DefaultExclusion::UnknownProfile => NetworkBlock::Unverified,
+                    DefaultExclusion::NoUsableAddress => NetworkBlock::NoAddress,
+                    DefaultExclusion::LinkUnavailable
+                    | DefaultExclusion::PointToPoint
+                    | DefaultExclusion::NonDefaultKind => continue,
+                };
+                blocked.push(BlockedNetwork {
+                    label: record.name().to_owned(),
+                    reason,
+                });
+            }
+        }
+    }
+    (snapshot.revision(), choices, blocked)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{AUTOMATIC_LISTEN_WINDOW, AutomaticListen, INVENTORY_POLL, Instant};
     use super::{DEFAULT_PORT, ErrorKind, PORT_OPTIONS, SupervisorError, TcpError, TcpOperation};
-    use super::{approved_port, is_network_interruption, transition_notice};
-    use tether_network::interfaces::InterfaceError;
+    use super::{
+        NetworkBlock, approved_port, eligible, is_network_interruption, network_choices,
+        transition_notice,
+    };
+    use tether_config::ApprovedInterfaceId;
+    use tether_network::interfaces::{
+        AddressState, AssignedAddress, IdentityPersistence, Interface, InterfaceError,
+        InterfaceIndexes, InterfaceInventory, InterfaceKind, InterfaceStatus, LinkState,
+        NetworkProfile,
+    };
+
+    fn adapter(name: &str, kind: InterfaceKind, profile: NetworkProfile, ip: &str) -> Interface {
+        Interface::new(
+            ApprovedInterfaceId::new(name.to_owned()).unwrap(),
+            name,
+            IdentityPersistence::Stable,
+            InterfaceIndexes {
+                ipv4: None,
+                ipv6: None,
+            },
+            InterfaceStatus {
+                kind,
+                link: LinkState::Up,
+                profile,
+            },
+            vec![AssignedAddress::new(ip.parse().unwrap(), 24, AddressState::Preferred).unwrap()],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn wifi_is_detected_before_approval_and_requires_a_private_profile_and_usable_address() {
+        let mut inventory = InterfaceInventory::default();
+        let wifi = |profile, ip| adapter("Wi-Fi", InterfaceKind::WiFi, profile, ip);
+        for (profile, ip, reason) in [
+            (NetworkProfile::Public, "192.168.1.8", NetworkBlock::Public),
+            (
+                NetworkProfile::Unknown,
+                "192.168.1.8",
+                NetworkBlock::Unverified,
+            ),
+            (
+                NetworkProfile::Private,
+                "169.254.1.8",
+                NetworkBlock::NoAddress,
+            ),
+        ] {
+            let record = wifi(profile, ip);
+            assert!(eligible(&record).is_err());
+            inventory.refresh(Ok(vec![record])).unwrap();
+            let (_, choices, blocked) = network_choices(&inventory, None);
+            assert!(choices.is_empty());
+            assert_eq!(blocked.len(), 1);
+            assert_eq!(blocked[0].label, "Wi-Fi");
+            assert!(blocked[0].reason == reason);
+        }
+        inventory
+            .refresh(Ok(vec![wifi(NetworkProfile::Private, "192.168.1.8")]))
+            .unwrap();
+        let (revision, choices, blocked) = network_choices(&inventory, None);
+        assert!(blocked.is_empty());
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].label, "Wi-Fi");
+        assert!(!choices[0].auto_listen_available && !choices[0].auto_listen_saved);
+        inventory
+            .refresh(Ok(vec![wifi(NetworkProfile::Public, "192.168.1.8")]))
+            .unwrap();
+        let (changed, choices, _) = network_choices(&inventory, None);
+        assert_ne!(changed, revision);
+        assert!(choices.is_empty());
+    }
+
+    #[test]
+    fn blocked_wifi_does_not_renumber_other_choices_or_expose_virtual_adapters() {
+        let mut inventory = InterfaceInventory::default();
+        inventory
+            .refresh(Ok(vec![
+                adapter(
+                    "a",
+                    InterfaceKind::WiFi,
+                    NetworkProfile::Public,
+                    "192.168.1.8",
+                ),
+                adapter(
+                    "b",
+                    InterfaceKind::Virtual,
+                    NetworkProfile::Private,
+                    "192.168.2.8",
+                ),
+                adapter(
+                    "c",
+                    InterfaceKind::Ethernet,
+                    NetworkProfile::Private,
+                    "192.168.3.8",
+                ),
+            ]))
+            .unwrap();
+        let (_, choices, blocked) = network_choices(&inventory, None);
+        assert_eq!(blocked.len(), 1);
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].index, 2);
+        assert_eq!(choices[0].label, "c");
+        inventory.retire();
+        let (revision, choices, blocked) = network_choices(&inventory, None);
+        assert_eq!(revision, 0);
+        assert!(choices.is_empty() && blocked.is_empty());
+    }
 
     #[test]
     fn a_port_change_requires_an_explicit_valid_selection() {

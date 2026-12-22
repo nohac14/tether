@@ -2,7 +2,9 @@ use qrcode::{Color, EcLevel, QrCode};
 use serde::Serialize;
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
 use tauri::{Manager, RunEvent, Runtime, WindowEvent};
-use tether_agent_core::windows_test::{Command, PORT_OPTIONS, Phase, Pilot, Snapshot};
+use tether_agent_core::windows_test::{
+    Command, NetworkBlock, PORT_OPTIONS, Phase, Pilot, Snapshot,
+};
 use tether_network::assets::EmbeddedAssets;
 
 mod notifications;
@@ -17,6 +19,7 @@ struct View {
     phase: &'static str,
     revision: String,
     networks: Vec<Network>,
+    blocked_networks: Vec<BlockedNetwork>,
     port: u16,
     ports: [u16; PORT_OPTIONS.len()],
     generation: String,
@@ -37,6 +40,12 @@ struct Network {
     address: String,
     auto_listen_available: bool,
     auto_listen_saved: bool,
+}
+
+#[derive(Serialize)]
+struct BlockedNetwork {
+    label: String,
+    reason: &'static str,
 }
 
 #[derive(Serialize)]
@@ -112,6 +121,18 @@ impl From<Snapshot> for View {
                     auto_listen_saved: choice.auto_listen_saved,
                 })
                 .collect(),
+            blocked_networks: state
+                .blocked_networks
+                .into_iter()
+                .map(|blocked| BlockedNetwork {
+                    label: blocked.label,
+                    reason: match blocked.reason {
+                        NetworkBlock::Public => "public",
+                        NetworkBlock::Unverified => "unverified",
+                        NetworkBlock::NoAddress => "noAddress",
+                    },
+                })
+                .collect(),
             port: state.port,
             ports: PORT_OPTIONS,
             generation: state.generation.to_string(),
@@ -159,6 +180,30 @@ fn start_network(
 #[tauri::command]
 fn refresh_networks(pilot: Local<'_>) -> Result<(), &'static str> {
     pilot.0.send(Command::Refresh)
+}
+
+#[tauri::command]
+#[allow(unsafe_code)]
+fn open_network_settings(_pilot: Local<'_>) -> Result<(), &'static str> {
+    use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    use windows::core::w;
+
+    // SAFETY: both strings are static, NUL-terminated constants. The webview
+    // supplies no arguments, path, verb, or URI. Only Windows edits profiles.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            w!("ms-settings:network-status"),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize <= 32 {
+        return Err("Open Settings → Network & internet in Windows.");
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -235,6 +280,7 @@ pub(super) fn run(assets: EmbeddedAssets) -> tauri::Result<()> {
             snapshot,
             start_network,
             refresh_networks,
+            open_network_settings,
             stop_control,
             new_code,
             decide_phone,
