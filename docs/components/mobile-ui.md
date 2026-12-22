@@ -19,6 +19,11 @@ both edges. Scroll targets and controls start at 44 CSS pixels. The surface
 uses remaining height and can scroll within an unusually small viewport to
 preserve access to the controls.
 
+The grid column fits the visible width even when a connection message
+would prefer a wider layout. At widths up to 26rem with Reconnect or Take
+control visible, the status sits above the buttons so the right edge of
+the scroll surface stays inside the gutter.
+
 The shell samples `visualViewport` size and offsets as the browser changes
 the visible area. It coalesces resize and scroll updates to one animation
 frame, uses the layout viewport when the visual API is unavailable, and

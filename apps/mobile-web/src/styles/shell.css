@@ -28,6 +28,7 @@ body {
   width: var(--viewport-width, 100%);
   height: var(--viewport-height, 100dvh);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(calc(var(--bottom-strip) + 44px), 1fr);
   gap: 6px;
   box-sizing: border-box;
@@ -118,6 +119,18 @@ body {
 .connection-label {
   flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 26rem) {
+  .connection:has(#control-request:not([hidden])) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .connection:has(#control-request:not([hidden])) .connection-label {
+    flex-basis: 100%;
+  }
 }
 
 h1,
