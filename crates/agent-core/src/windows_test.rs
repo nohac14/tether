@@ -30,6 +30,8 @@ use tether_session::actor::{
 };
 use tokio::task::JoinSet;
 
+mod firewall;
+
 const DEFAULT_PORT: u16 = 54321;
 pub const PORT_OPTIONS: [u16; 4] = [DEFAULT_PORT, 55001, 57181, 59631];
 const TICK: Duration = Duration::from_millis(16);
@@ -49,14 +51,21 @@ pub enum StartMode {
     TrustForSession,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct StartRequest {
+    pub revision: u64,
+    pub index: usize,
+    pub port: u16,
+    pub mode: StartMode,
+}
+
 #[derive(Clone, Copy)]
 pub enum Command {
     Refresh,
-    Start {
-        revision: u64,
-        index: usize,
-        port: u16,
-        mode: StartMode,
+    Start(StartRequest),
+    AllowNetwork {
+        request: StartRequest,
+        repair: bool,
     },
     NewCode,
     Decide {
@@ -111,6 +120,8 @@ pub struct PendingPhone {
 #[derive(Clone)]
 pub struct Snapshot {
     pub phase: Phase,
+    pub configuring: bool,
+    pub repair: Option<StartRequest>,
     pub session_only: bool,
     pub networks: Vec<NetworkChoice>,
     pub blocked_networks: Vec<BlockedNetwork>,
@@ -130,6 +141,8 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             phase: Phase::Startup,
+            configuring: false,
+            repair: None,
             session_only: false,
             networks: Vec::new(),
             blocked_networks: Vec::new(),
@@ -301,6 +314,8 @@ impl AutomaticListen {
 
 struct Reactor {
     listener: Listener,
+    firewall: Option<firewall::Setup>,
+    repair: Option<StartRequest>,
     pairing: PairingCoordinator,
     pairing_inbox: PairingInbox,
     control: ControlInbox,
@@ -358,6 +373,8 @@ fn run(
         .filter(|_| has_paired_phone(&store, None, SystemTime::now()))
         .map(|_| AutomaticListen::new(origin));
     let mut reactor = Reactor {
+        firewall: None,
+        repair: None,
         listener: ListenerSupervisor::new(
             WindowsListenerDriver::default(),
             ListenerSessionSafety::new(signal),
@@ -399,7 +416,9 @@ impl Reactor {
             let request = shared.stop.swap(0, Ordering::AcqRel);
             if request != 0 {
                 if request == WINDOWS_STOP
-                    && (self.requested.is_some() || self.automatic_listen.is_some())
+                    && (self.requested.is_some()
+                        || self.automatic_listen.is_some()
+                        || self.firewall.is_some())
                 {
                     self.notice =
                         Some("Windows paused control. After unlocking, select your network again.");
@@ -436,6 +455,7 @@ impl Reactor {
                 self.handle_listener_error(error, now);
             }
             self.synchronize(actor, now);
+            self.poll_firewall(now);
             if let Some(deadline) = quitting {
                 if matches!(
                     self.listener.status(),
@@ -493,6 +513,10 @@ impl Reactor {
     }
 
     fn stop(&mut self, now: Instant) {
+        self.repair = None;
+        if let Some(setup) = &mut self.firewall {
+            setup.cancel(now);
+        }
         self.automatic_listen = None;
         self.requested = None;
         self.session_only = false;
@@ -508,6 +532,9 @@ impl Reactor {
             && self.listener.status() == ListenerStatus::Stopped
             && matches!(error, SupervisorError::Interface(_))
         {
+            if let Some(setup) = &mut self.firewall {
+                setup.cancel(now);
+            }
             // The failed refresh already retired the cached inventory.
             // A later refresh can still verify the network within this window.
             self.inventory_error = Some(transition_notice(error, false));
@@ -560,7 +587,10 @@ impl Reactor {
             );
             return;
         }
-        if now < attempt.next_attempt || self.listener.status() != ListenerStatus::Stopped {
+        if self.firewall.is_some()
+            || now < attempt.next_attempt
+            || self.listener.status() != ListenerStatus::Stopped
+        {
             return;
         }
         let Some((selection, endpoint)) = self.startup_selection() else {
@@ -607,6 +637,9 @@ impl Reactor {
         let ListenerStatus::Listening { generation } = self.listener.status() else {
             if let Some(previous) = self.active.take() {
                 self.pairing.retire_transport(previous);
+                if let Some(setup) = &mut self.firewall {
+                    setup.cancel(now);
+                }
                 self.offer = None;
                 self.requested = None;
                 self.session_only = false;
@@ -629,6 +662,13 @@ impl Reactor {
             return;
         }
         self.active = Some(generation);
+        if let Some(setup) = &mut self.firewall
+            && let Err(message) = setup.bound()
+        {
+            self.stop(now);
+            self.notice = Some(message);
+            return;
+        }
         self.automatic_listen = None;
         self.issue_offer(now);
     }
@@ -636,15 +676,22 @@ impl Reactor {
     fn command(&mut self, command: Command, now: Instant) {
         match command {
             Command::Refresh => self.refresh(now),
-            Command::Start {
-                revision,
-                index,
-                port,
-                mode,
-            } => {
+            Command::Start(request) => {
+                if self.firewall.is_some() {
+                    return;
+                }
                 self.automatic_listen = None;
                 self.next_network_recovery = None;
-                self.notice = self.start(revision, index, port, mode, now).err();
+                self.repair = None;
+                self.notice = self.start(request, now).err();
+            }
+            Command::AllowNetwork { request, repair } => {
+                if self.firewall.is_some() {
+                    return;
+                }
+                self.automatic_listen = None;
+                self.next_network_recovery = None;
+                self.notice = self.allow_network(request, repair, now).err();
             }
             Command::NewCode => self.issue_offer(now),
             Command::Decide {
@@ -672,14 +719,71 @@ impl Reactor {
         }
     }
 
-    fn start(
+    fn allow_network(
         &mut self,
-        revision: u64,
-        index: usize,
-        port: u16,
-        mode: StartMode,
+        request: StartRequest,
+        repair: bool,
         now: Instant,
     ) -> Result<(), &'static str> {
+        if repair && self.repair != Some(request) {
+            return Err("Review the current network and check firewall access again.");
+        }
+        self.repair = None;
+        let (record, address, _) = self.validate_start(request)?;
+        self.firewall = Some(firewall::Setup::begin(
+            request, record, address, repair, now,
+        )?);
+        Ok(())
+    }
+
+    fn poll_firewall(&mut self, now: Instant) {
+        let Some(setup) = &mut self.firewall else {
+            return;
+        };
+        if setup.waiting()
+            && self
+                .listener
+                .inventory()
+                .current()
+                .is_none_or(|inventory| inventory.revision() != setup.request.revision)
+        {
+            setup.cancel(now);
+            self.notice = Some("Network changed. Check the selection and try again.");
+        }
+        match setup.poll(now) {
+            firewall::Update::Wait => {}
+            firewall::Update::Start(request) => {
+                if let Err(message) = self.start(request, now) {
+                    self.stop(now);
+                    self.notice = Some(message);
+                }
+            }
+            firewall::Update::Repair(request) => {
+                self.firewall = None;
+                self.repair = Some(request);
+                self.notice = Some(
+                    "Windows previously blocked Tether. Repair allows the selected TCP port through that block.",
+                );
+            }
+            firewall::Update::Done => self.firewall = None,
+            firewall::Update::Failed(message) => {
+                self.firewall = None;
+                self.stop(now);
+                self.notice = Some(message);
+            }
+        }
+    }
+
+    fn validate_start(
+        &self,
+        request: StartRequest,
+    ) -> Result<(&Interface, IpAddr, NonZeroU16), &'static str> {
+        let StartRequest {
+            revision,
+            index,
+            port,
+            mode,
+        } = request;
         if self.listener.status() != ListenerStatus::Stopped || !WindowsBackend::desktop_available()
         {
             return Err("Unlock Windows and wait for control to stop before starting again.");
@@ -706,6 +810,27 @@ impl Reactor {
             .snapshot()
             .ok_or("Private settings are unavailable.")?;
         let port = approved_port(port, current.settings().server_port())?;
+        Ok((record, address, port))
+    }
+
+    fn start(&mut self, request: StartRequest, now: Instant) -> Result<(), &'static str> {
+        let (record, address, port) = self.validate_start(request)?;
+        let StartRequest {
+            revision,
+            index,
+            mode,
+            ..
+        } = request;
+        let session_only = mode == StartMode::TrustForSession;
+        let inventory = self
+            .listener
+            .inventory()
+            .current()
+            .ok_or("Refresh the network list before starting.")?;
+        let current = self
+            .store
+            .snapshot()
+            .ok_or("Private settings are unavailable.")?;
         let selection = if session_only {
             inventory
                 .approve_for_session(revision, index, port)
@@ -844,6 +969,10 @@ impl Reactor {
         if let Ok(mut view) = shared.view.lock() {
             *view = Snapshot {
                 phase,
+                configuring: self.firewall.is_some() && phase == Phase::ChooseNetwork,
+                repair: self
+                    .repair
+                    .filter(|request| request.revision == inventory_revision),
                 session_only: self.session_only,
                 networks,
                 blocked_networks,
@@ -994,14 +1123,19 @@ mod tests {
         NetworkProfile,
     };
 
-    fn adapter(name: &str, kind: InterfaceKind, profile: NetworkProfile, ip: &str) -> Interface {
+    pub(super) fn adapter(
+        name: &str,
+        kind: InterfaceKind,
+        profile: NetworkProfile,
+        ip: &str,
+    ) -> Interface {
         Interface::new(
             ApprovedInterfaceId::new(name.to_owned()).unwrap(),
             name,
             IdentityPersistence::Stable,
             InterfaceIndexes {
-                ipv4: None,
-                ipv6: None,
+                ipv4: std::num::NonZeroU32::new(4),
+                ipv6: std::num::NonZeroU32::new(4),
             },
             InterfaceStatus {
                 kind,

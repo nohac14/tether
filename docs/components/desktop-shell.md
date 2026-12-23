@@ -254,8 +254,22 @@ Only a label and a closed reason are sent for each blocked adapter. The core
 rechecks the current revision, profile and address on every start. The local
 main window can invoke `open_network_settings` with no parameters to open
 [Windows Network & internet](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)
-at the fixed `ms-settings:network-status` URI. Tether never edits a profile
-or firewall rule. A successful scan clears any previous scan error.
+at the fixed `ms-settings:network-status` URI. Tether never edits a network
+profile. A successful scan clears any previous scan error.
+
+Only the local main window can send `configure_firewall` before listening.
+The core verifies the current selection, port and explicit mode. A repair
+requires a matching pending offer. See [ADR 0009](../adr/0009-windows-firewall.md).
+The reactor stays available for stop and session notifications while a
+worker requests Windows administrator approval for the embedded operation.
+Ordinary start and automatic recovery never invoke this command.
+
+Setup times out after 90 seconds. The helper waits up to 12 seconds after
+rule verification for a confirmed listener. Separate per-attempt Windows
+events convey readiness, cancellation and successful startup. Lost inventory
+or cancellation invalidates the operation. Private success permits helper
+exit. An unexpected exit during temporary access stops control. Cancellation
+waits up to 15 seconds for cleanup confirmation while the reactor runs.
 
 Closing the main window leaves its tray icon, listener and session monitor
 running. Left-click the icon to reopen the window. Right-click for status,

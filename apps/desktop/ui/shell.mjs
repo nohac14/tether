@@ -7,6 +7,7 @@ const setup = byId("setup");
 const pair = byId("pair");
 const start = byId("start");
 const trust = byId("trust");
+const allow = byId("allow");
 const autoListen = byId("auto-listen");
 const autoListenHelp = byId("auto-listen-help");
 const qr = byId("qr");
@@ -103,6 +104,30 @@ function updateSelection(view) {
   autoListenHelp.textContent = available
     ? "Applies after you start the listener and pair a phone."
     : "Automatic listening needs a verified private IPv4 network. You can still start it manually.";
+  byId("firewall-help").hidden = allow.hidden = allow.disabled = !network || !!view.configuring;
+  if (network && !view.configuring) {
+    const repair = matchesRepair(view);
+    const action = repair ? "repair the Tether block" : "allow network access";
+    allow.textContent = temporary
+      ? "Trust for this session and " + action
+      : repair
+        ? "Repair the Tether block"
+        : "Allow network access";
+    byId("firewall-help").textContent =
+      (repair ? "Windows blocked Tether. Repair makes an exception for this TCP port. " : "") +
+      "Approve Windows PowerShell to add a firewall rule for this adapter, port and subnet, then start Tether. " +
+      (temporary
+        ? "The rule lasts one session."
+        : "Windows saves the Private rule for this PC address.");
+  }
+}
+
+function matchesRepair(view) {
+  return (
+    view.repair?.index === Number(select.value) &&
+    view.repair.port === Number(port.value) &&
+    view.repair.autoListen === autoListen.checked
+  );
 }
 
 function showCode(data) {
@@ -174,7 +199,9 @@ function display(view) {
     status.textContent =
       view.revision === "0" && !view.notice ? "Checking networks" : "Setup needed";
   }
-  setup.hidden = view.phase !== "choose";
+  if (view.configuring) status.textContent = "Checking firewall access";
+  byId("firewall-progress").hidden = !view.configuring;
+  setup.hidden = view.phase !== "choose" || !!view.configuring;
   pair.hidden = view.phase !== "listening";
   byId("phone-address").hidden = !view.listeningAddress;
   byId("listener-url").textContent = view.listeningAddress ?? "";
@@ -231,9 +258,24 @@ trust.addEventListener("click", () => {
     });
   }
 });
-select.addEventListener("change", () => {
-  if (state) updateSelection(state);
+allow.addEventListener("click", () => {
+  if (!state || allow.disabled || state.phase !== "choose" || state.configuring) return;
+  const network = state.networks.find(({ index }) => String(index) === select.value);
+  if (!network || !port.value) return;
+  void command("configure_firewall", {
+    revision: state.revision,
+    index: network.index,
+    port: Number(port.value),
+    mode: network.sessionOnly ? "trustForSession" : autoListen.checked ? "automatic" : "private",
+    repair: matchesRepair(state),
+  });
 });
+byId("cancel-setup").addEventListener("click", () => void command("stop_control"));
+for (const element of [select, port, autoListen]) {
+  element.addEventListener("change", () => {
+    if (state) updateSelection(state);
+  });
+}
 byId("refresh").addEventListener("click", () => {
   void command("refresh_networks");
 });

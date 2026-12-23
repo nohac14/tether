@@ -273,6 +273,15 @@ neighbor cache expiry, profile changes at the same address and Windows
 Firewall blocks. Missing evidence can interrupt a session. Sampling may miss
 brief changes and network identifiers can be spoofed. R-001 still applies.
 
+[ADR 0009](adr/0009-windows-firewall.md) needs live UAC, different
+administrator credentials, DHCP, mixed-profile, policy and phone tests.
+Windows can reject local rules. Network isolation or conflicting policy
+can still prevent reachability even after successful rule readback.
+Persistent Private rules can outlive a portable executable. Power loss,
+forced termination or a stalled firewall service can leave a Public rule or
+port exception behind. Inspect rules after interrupted cleanup. Never
+assume the presence of a rule grants listener or session authority.
+
 The [listener supervisor checkpoint](manual-tests/2026-11-20-listener-supervisor.md)
 adds loopback authority revocation and mock dispatcher release evidence.
 The production session and input coordinator, timing under actual LAN

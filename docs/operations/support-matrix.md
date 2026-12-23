@@ -87,3 +87,8 @@ Physical Wi-Fi-only setup, phone reachability and profile changes remain open.
 has simulated Public Wi-Fi and router-change coverage. The packaged Windows
 test used Private Ethernet. A physical Public-profile LAN and phone remain
 unverified. Shared hotspots and other untrusted networks remain unsupported.
+
+[Preview 8 firewall setup](../manual-tests/2026-11-21-windows-personal-test-build.md#preview-8-firewall-setup)
+has packaged UI checks, native read-only rule detection and mocked policy
+writes. Live UAC, firewall modification and end-to-end phone access remain
+unverified.

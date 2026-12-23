@@ -148,10 +148,11 @@ Android's resolver has supported `.local` mDNS since November 2021, but browser,
 device, VPN, multicast, router, and isolation behavior still require real-device
 testing and an IP fallback. [Android DNS resolver](https://source.android.com/docs/core/ota/modular-system/dns-resolver)
 
-### C-04 — No elevation or `uiAccess`
+### C-04 — Unelevated host and no `uiAccess`
 
-Tether remains a standard unelevated application. It does not request
-Administrator privileges, set `uiAccess`, or add a privileged helper. UIPI
+Tether remains a standard unelevated application. It does not set `uiAccess`.
+[ADR 0009](adr/0009-windows-firewall.md) permits only a separate,
+user-initiated firewall operation to request UAC. UIPI
 limitations are documented and diagnosed as far as the API permits; Windows
 does not reliably identify UIPI as the cause of a `SendInput` failure.
 [Microsoft `SendInput`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)

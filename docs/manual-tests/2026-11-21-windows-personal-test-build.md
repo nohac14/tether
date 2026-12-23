@@ -262,3 +262,35 @@ that control stops and requires fresh confirmation on return. Repeat after
 Stop, lock, sleep and restart. Check that saved Private preferences survive.
 Physical phone, active Wi-Fi, native injection and signed packaging remain
 untested for this preview.
+
+## Preview 8 firewall setup
+
+On 2026-12-23 the Windows x64 workspace passed 321 Rust tests, 219
+frontend tests and four scanner tests. The opt-in fixture writer remained
+ignored. Nine cases in [the firewall harness](../../tooling/test-windows-firewall.ps1)
+ran the embedded operation using Windows PowerShell with stubbed network
+and firewall cmdlets. Real process and event handles exercised approval,
+temporary cleanup, conflict detection, port repair and restoration, failed
+startup, managed policy, failed readback and cleanup failure. A separate
+unelevated shell launch with the same mocks reached the ready event and
+completed the Private handshake.
+
+Read-only Windows queries recognized a local, Windows-generated Tether
+Public TCP block in both active and persistent stores. The Private adapter
+and address checks passed. The packaged executable verified its embedded
+mobile page, displayed the new setup action in WebView2 and refused
+malformed requests and unsolicited repairs while idle. Tray, second launch,
+reopen and Quit passed. Edge 159 with simulated IPC covered both profiles,
+cancel, repair and invalidating the offer on a port change. The mobile
+layout checks passed at all four previous sizes.
+
+No live UAC approval, firewall writes, real phone, Wi-Fi-only PC, native
+input or signed installation was tested. To qualify on a disposable
+Windows 11 PC, compare firewall policy before and after both cancellation
+and consent. Check the executable, TCP port, adapter, profile, local
+address and subnet. Confirm phone pairing on a trusted LAN and verify an
+unrelated app and other profiles receive no change. Test Private reuse,
+Public Stop, host exit, failed bind, lock, network switch and router loss.
+Check that a previous prompt block requires separate repair consent and
+that Public cleanup restores the original block. Exercise managed policy,
+alternate admin credentials and interrupted cleanup separately.

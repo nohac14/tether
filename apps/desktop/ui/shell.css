@@ -99,6 +99,10 @@ li {
 #network-help {
   overflow-wrap: anywhere;
 }
+#firewall-help {
+  margin: 10px 0;
+  font-size: 14px;
+}
 #session-warning,
 #session-active {
   border-left: 4px solid #d98b23;

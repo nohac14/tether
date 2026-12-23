@@ -16,7 +16,8 @@ input release on observed changes. Stop, lock, suspend and exit also end the
 grant. Hiding to the tray preserves it. No retry or startup path may reuse it.
 
 Keep previous Private settings and paired credentials. Never write the
-temporary approval or port to settings. Do not edit Windows profiles or
-firewall rules. Windows can still block the phone. Gateway and profile
+temporary approval or port to settings. Do not edit Windows profiles.
+Only [ADR 0009](0009-windows-firewall.md) permits separate consent for
+temporary firewall access. Windows can still block the phone. Gateway and profile
 observations can be spoofed and polling can miss transient changes. Shared
 hotspots remain unsafe under §20 of the [specification](../../SPEC.md).

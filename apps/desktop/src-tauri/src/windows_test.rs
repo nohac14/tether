@@ -3,7 +3,7 @@ use serde::Serialize;
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
 use tauri::{Manager, RunEvent, Runtime, WindowEvent};
 use tether_agent_core::windows_test::{
-    Command, NetworkBlock, PORT_OPTIONS, Phase, Pilot, Snapshot, StartMode,
+    Command, NetworkBlock, PORT_OPTIONS, Phase, Pilot, Snapshot, StartMode, StartRequest,
 };
 use tether_network::assets::EmbeddedAssets;
 
@@ -17,6 +17,8 @@ pub(super) use notifications::show_startup_error;
 #[serde(rename_all = "camelCase")]
 struct View {
     phase: &'static str,
+    configuring: bool,
+    repair: Option<Repair>,
     session_only: bool,
     revision: String,
     networks: Vec<Network>,
@@ -31,6 +33,14 @@ struct View {
     connected: usize,
     controlling: bool,
     notice: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Repair {
+    index: usize,
+    port: u16,
+    auto_listen: bool,
 }
 
 #[derive(Serialize)]
@@ -112,6 +122,12 @@ impl From<Snapshot> for View {
                 Phase::Unavailable => "unavailable",
             },
             session_only: state.session_only,
+            configuring: state.configuring,
+            repair: state.repair.map(|request| Repair {
+                index: request.index,
+                port: request.port,
+                auto_listen: request.mode == StartMode::Automatic,
+            }),
             revision: state.inventory_revision.to_string(),
             networks: state
                 .networks
@@ -173,7 +189,7 @@ fn start_network(
     port: u16,
     auto_listen: bool,
 ) -> Result<(), &'static str> {
-    pilot.0.send(Command::Start {
+    pilot.0.send(Command::Start(StartRequest {
         revision: parse_id(revision)?,
         index,
         port,
@@ -182,7 +198,7 @@ fn start_network(
         } else {
             StartMode::Manual
         },
-    })
+    }))
 }
 
 #[tauri::command]
@@ -192,11 +208,37 @@ fn trust_network_for_session(
     index: usize,
     port: u16,
 ) -> Result<(), &'static str> {
-    pilot.0.send(Command::Start {
+    pilot.0.send(Command::Start(StartRequest {
         revision: parse_id(revision)?,
         index,
         port,
         mode: StartMode::TrustForSession,
+    }))
+}
+
+#[tauri::command]
+fn configure_firewall(
+    pilot: Local<'_>,
+    revision: &str,
+    index: usize,
+    port: u16,
+    mode: &str,
+    repair: bool,
+) -> Result<(), &'static str> {
+    let mode = match mode {
+        "private" => StartMode::Manual,
+        "automatic" => StartMode::Automatic,
+        "trustForSession" => StartMode::TrustForSession,
+        _ => return Err("Select the network again."),
+    };
+    pilot.0.send(Command::AllowNetwork {
+        request: StartRequest {
+            revision: parse_id(revision)?,
+            index,
+            port,
+            mode,
+        },
+        repair,
     })
 }
 
@@ -303,6 +345,7 @@ pub(super) fn run(assets: EmbeddedAssets) -> tauri::Result<()> {
             snapshot,
             start_network,
             trust_network_for_session,
+            configure_firewall,
             refresh_networks,
             open_network_settings,
             stop_control,

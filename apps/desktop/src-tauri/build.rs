@@ -14,6 +14,7 @@ fn main() -> io::Result<()> {
             "set_autostart",
             "start_network",
             "trust_network_for_session",
+            "configure_firewall",
             "refresh_networks",
             "open_network_settings",
             "stop_control",

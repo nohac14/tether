@@ -1188,7 +1188,8 @@ single Public network and consistent identity and gateway evidence. Explain
 the unencrypted traffic and require a separate, explicit local action.
 Bind approval to the displayed inventory revision and one listener lifetime.
 Never persist this selection, replace saved Private preferences, recover it
-automatically or change Windows network or firewall settings.
+automatically or change Windows network profiles. Only the separate action
+in §17.4 may change firewall settings.
 
 Recheck continuity before and after binding and while listening. On observed
 change, loss of evidence, Stop, lock, suspend or shutdown, retire the grant,
@@ -1212,6 +1213,23 @@ Prefer private-network access rules.
 On Windows, prefer an installer-managed rule scoped to the signed executable,
 private network profiles, and required program behavior rather than a broad
 all-program/open-port rule. The normal running application remains unelevated.
+
+On Windows, offer **Allow network access** as an explicit local alternative
+to starting without firewall changes. For a Public profile combine it with
+the §17.3 warning and explicit session consent. The local desktop selects
+only a current revision, adapter and validated port. Never accept a path,
+command, subnet or firewall rule from the UI or LAN.
+
+An optional, isolated Windows firewall operation may request administrator
+approval through UAC before binding. Scope inbound TCP to this executable,
+the selected profile, adapter, literal address, port and on-link subnet.
+Read back the rule. Keep Private approval after successful startup. Remove
+temporary Public access when listening ends or the host exits. Roll back on
+cancellation or failed startup. Check for conflicting blocks and offer a
+separate repair only for an identified Windows-generated local TCP block
+for this exact program and profile. Preserve unrelated ports and rules.
+Never turn off the firewall, change managed policy or prompt on auto-start.
+Report failures without claiming phone reachability.
 
 ---
 
@@ -1611,9 +1629,10 @@ Normal unelevated Tether sessions must not claim to control elevated application
 
 Do not automatically request Administrator privileges for normal operation.
 
-Do not set `uiAccess`, add a privileged helper, or require Administrator rights
-for the baseline product. These would materially change the installation and
-security model. Report likely UIPI limitations honestly; `SendInput` does not
+Do not set `uiAccess` or require Administrator rights for normal operation.
+The only elevation exception is the separately approved firewall task in
+§17.4. It cannot run the host, process input or handle pairing credentials.
+Report likely UIPI limitations honestly. `SendInput` does not
 reliably identify UIPI as the cause of failure.
 
 The UI must explain permission/integrity restrictions.

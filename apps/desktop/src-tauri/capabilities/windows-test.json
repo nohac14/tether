@@ -10,6 +10,7 @@
     "allow-set-autostart",
     "allow-start-network",
     "allow-trust-network-for-session",
+    "allow-configure-firewall",
     "allow-refresh-networks",
     "allow-open-network-settings",
     "allow-stop-control",

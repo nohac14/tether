@@ -5,6 +5,14 @@
 - **Source of truth:** committed `Cargo.lock` and `pnpm-lock.yaml`
 - **Scope:** bootstrap development inventory; PK-005 owns the release SBOM
 
+## Windows Preview 8 on 2026-12-23
+
+The Windows-only agent feature directly reuses locked `windows` 0.62.2 for
+shell activation, COM, system directory lookup, events and process handles.
+No package version changed. The optional operation uses the Windows-provided
+Windows PowerShell, NetSecurity, NetTCPIP and NetConnection modules. No
+runtime downloads, user profiles or external script paths are required.
+
 ## Windows Preview 6 refresh on 2026-12-22
 
 The Windows release audit flagged `cookie` 0.18.2 and `serde_json` 1.0.151.

@@ -39,6 +39,16 @@ reviewed on 2026-10-25 (registry updated 2026-10-22), puts it in the unassigned
 Dynamic/Private range 49152–65535. This is not an IANA reservation, an assurance
 against other local uses, or a firewall rule. No elevated binding/helper is
 required by this choice. Native firewall/package behavior remains unvalidated.
+
+The [optional Windows setup](../adr/0009-windows-firewall.md) derives a
+single firewall target from the QR endpoint and the selected record's
+assigned prefix and family-specific adapter index. It restricts a rule to
+the running executable, exact address and TCP port, local subnet, adapter
+and profile. Extra listener addresses receive no new rule. Neither setup nor
+repair changes peer checks, pairing, Host, Origin or input authorization.
+Windows retains a successful Private rule. A changed path, address, port or
+adapter can require fresh setup. The Public helper removes its temporary
+rule and restores any repaired block when the session ends.
 The earlier probe independently used 54321 as a test port; that did not itself
 select or validate all product-default behavior.
 

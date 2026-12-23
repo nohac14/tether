@@ -34,7 +34,7 @@
               could read what you type or take control of your PC. Avoid shared hotspots and guest
               Wi-Fi.
             </p>
-            Trust ends when you stop control or change networks. Windows settings stay unchanged.
+            Trust ends when you stop control or change networks. Your Windows profile stays Public.
           </div>
         </div>
         <div id="network-help" role="status" hidden>
@@ -45,14 +45,35 @@
             trust needs one network profile and a reachable IPv4 gateway.
           </p>
         </div>
+        <p id="firewall-help" hidden></p>
         <div class="actions">
-          <button id="start" type="button" disabled hidden>Start on this network</button>
-          <button id="trust" type="button" aria-describedby="session-warning" disabled hidden>
+          <button id="allow" type="button" aria-describedby="firewall-help" disabled hidden>
+            Allow network access
+          </button>
+          <button id="start" type="button" class="secondary" disabled hidden>
+            Start on this network
+          </button>
+          <button
+            id="trust"
+            type="button"
+            class="secondary"
+            aria-describedby="session-warning"
+            disabled
+            hidden
+          >
             Trust for this session
           </button>
           <button id="network-settings" type="button" hidden>Open network settings</button>
           <button id="refresh" type="button" class="secondary">Refresh</button>
         </div>
+      </section>
+      <section id="firewall-progress" hidden>
+        <h2>Setting up network access</h2>
+        <p>
+          Check the Windows administrator prompt for Windows PowerShell. Tether will start after
+          Windows confirms the rule. Cleanup may take a few seconds.
+        </p>
+        <button id="cancel-setup" class="secondary" type="button">Cancel setup</button>
       </section>
       <section id="pair" hidden>
         <div class="session-heading">
@@ -61,8 +82,7 @@
         </div>
         <p id="session-active" hidden>
           Public profile · Trusted for this session only. Closing the window keeps control running.
-          Use <strong>Stop control</strong> to end trust. If the page won't open on your phone,
-          Windows Firewall may be blocking connections on this profile.
+          Use <strong>Stop control</strong> to end trust and remove temporary firewall access.
         </p>
         <p>Scan this code with your phone, then approve the request here.</p>
         <p id="phone-address" hidden>Phone address <code id="listener-url"></code></p>
@@ -71,6 +91,10 @@
         </div>
         <p id="pair-state"></p>
         <button type="button" id="offer" class="secondary">New QR code</button>
+        <p>
+          If your phone can't open the page, stop control and choose the Windows Firewall option on
+          the setup screen.
+        </p>
       </section>
       <section id="approvals" aria-label="Pairing requests" hidden>
         <h2>Pairing requests</h2>

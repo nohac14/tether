@@ -26,20 +26,30 @@ Runtime. It opens a local window and waits for you to select a network.
 1. Connect the PC and phone to the same trusted home network. The PC can use
    Wi-Fi or Ethernet. Avoid public hotspots, hotels and guest networks.
    Traffic is unencrypted. An attacker could read typed text or take control.
-2. Select your network and click **Start on this network**. If Windows marks
-   your trusted LAN **Public**, read the warning and choose **Trust for this
-   session**. This leaves your Windows profile and firewall settings alone.
-   Temporary trust requires a single network profile and a verified IPv4
-   gateway. If unavailable, check your router connection and click **Refresh**.
+2. Select your network and port. For firewall setup, choose **Allow network
+   access**. On a trusted home LAN marked Public, read the warning and
+   choose **Trust for this session and allow network access**. Approve the
+   Windows PowerShell administrator prompt that follows your click. Tether
+   starts listening after setup. If Windows previously blocked Tether,
+   review the repair offer and approve a second prompt to accept it.
 3. Scan the QR code with your phone and approve the phone in the Tether
    window. Try the touchpad and keyboard in a normal Windows app.
 4. Click **Stop control** to disconnect. Closing the window keeps Tether running.
    To exit, right-click the Tether icon in the Windows system tray and choose
    **Quit Tether**.
 
-Temporary trust ends on Stop, a detected network change, lock, sleep or exit.
-Existing pairings and saved Private settings remain. Windows Firewall can
-still block the phone on a Public profile. Keep the firewall enabled.
+If access already works, use **Start on this network** or **Trust for this
+session** to skip firewall setup. Temporary trust needs one Public network
+profile and a verified IPv4 gateway. Check your router and click **Refresh**
+if it is unavailable. The Windows network profile stays unchanged.
+
+Setup allows inbound TCP for this executable, adapter, PC address, port and
+subnet. Windows keeps the Private rule. Run setup again if these change.
+Public access ends on Stop, a detected network change, lock, sleep, exit
+or after 24 hours with the helper. Closing to the tray keeps it active.
+Keep Windows Firewall enabled. Managed restrictions or Wi-Fi client
+isolation can still prevent connections. After a power loss or forced
+helper shutdown, check Windows Firewall for leftover Tether rules.
 
 To start the listener automatically when opening Tether, select your Private
 network, check **Listen automatically on this network when Tether opens**,

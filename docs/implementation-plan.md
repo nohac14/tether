@@ -7,6 +7,8 @@ The personal build also has a separate opt-in for automatic listening using
 Windows private-network continuity evidence. DT-003 retains its full scope.
 The same Windows preview scope includes [ADR 0008](adr/0008-windows-session-trust.md)
 for manual, temporary approval of a trusted LAN with a Public profile.
+[ADR 0009](adr/0009-windows-firewall.md) covers optional firewall setup for
+the same portable preview. PK-001 installer qualification remains separate.
 
 **Plan status:** Architecture accepted; personal-deployment scope follows ADR
 0001 (2026-10-23), without waiving functional/input-security requirements.

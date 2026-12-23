@@ -3939,6 +3939,7 @@ dependencies = [
  "tether-session",
  "tether-test-support",
  "tokio",
+ "windows",
 ]
 
 [[package]]
